@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -637,262 +637,63 @@ echo "[APPLIED] Activated client '${CLIENT_SLUG}' in ${CLIENT_DIR}"
 **Purpose:** Client Closeout, SHA-256 Audit Chain Verification, Archive, Teardown & Reset
 
 ```bash
-#!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Client Deactivation & Closeout Lifecycle Script (deactivate-client.sh)
-# Phases:
-#   1. Input Validation & Dry-Run Check
-#   2. Pull VM Audit Log (/tmp/parrot-audit.jsonl) & Verify Both SHA-256 Hash Chains
-#      (Aborts non-zero with "AUDIT HASH TAMPER" before archiving/teardown if tampered)
-#   3. Trip Local & VM Kill Switch (kill_switch.active = true)
-#   4. Archive Workspace to _archives/<slug>-<TS>.tar.gz (0600) + .sha256 in 0700 dir
-#   5. Tear Down Rakazo Tier 2 Containers & Volumes (docker compose down -v)
-#   6. Reset All 4 Hermes Profiles to Fail-Closed Templates & Purge Residual Secrets
-#   7. Reset Claude, Gemini, Antigravity & Codex Configs to Fail-Closed Templates
-# Defaults to --dry-run (zero mutations) unless --apply is explicitly passed.
-# ==============================================================================
-set -euo pipefail
+#!/bin/bash
+# Local guidance only. Exit 0 is reserved for an explicitly identified preview,
+# 2 for invalid input, and 4 for an unconfirmed emergency containment request.
+set -eu
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${CYBERZRO_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
-ENGAGEMENTS_ROOT="${CYBERZRO_ENGAGEMENTS_ROOT:-${HOME}/cyberzro-engagements}"
-
-CLIENT_SLUG=""
-VM_IP=""
-VM_ADMIN="parrotadmin"
-APPLY=0
-
-while [[ $# -gt 0 ]]; do
+client=""
+mode=""
+while (( $# )); do
   case "$1" in
-    --client) CLIENT_SLUG="$2"; shift 2 ;;
-    --vm-ip) VM_IP="$2"; shift 2 ;;
-    --vm-admin) VM_ADMIN="$2"; shift 2 ;;
-    --dry-run) APPLY=0; shift ;;
-    --apply) APPLY=1; shift ;;
-    *) echo "ERROR: Unknown argument: $1" >&2; exit 2 ;;
+    --client|--vm-ip|--vm-admin|--quarantine-bridge)
+      if (( $# < 2 )) || [[ -z "$2" || "$2" == --* ]]; then
+        printf '%s\n' 'ERROR: Missing option value.' >&2
+        exit 2
+      fi
+      if [[ "$1" == --client ]]; then
+        if [[ -n "$client" || ! "$2" =~ ^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$ ]]; then
+          printf '%s\n' 'ERROR: Invalid or repeated --client.' >&2
+          exit 2
+        fi
+        client="$2"
+      fi
+      # Host, account and bridge values are accepted for CLI compatibility only.
+      shift 2
+      ;;
+    --apply|--dry-run)
+      if [[ -n "$mode" && "$mode" != "$1" ]]; then
+        printf '%s\n' 'ERROR: Select one mode.' >&2
+        exit 2
+      fi
+      mode="$1"
+      shift
+      ;;
+    *)
+      printf '%s\n' 'ERROR: Unknown option.' >&2
+      exit 2
+      ;;
   esac
 done
-
-if [[ -z "$CLIENT_SLUG" ]]; then
-  echo "ERROR: --client is required." >&2
+if [[ -z "$client" ]]; then
+  printf '%s\n' 'ERROR: --client is required.' >&2
   exit 2
 fi
 
-if [[ ! "$CLIENT_SLUG" =~ ^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$ ]]; then
-  echo "ERROR: Invalid --client slug '$CLIENT_SLUG'." >&2
-  exit 2
+if [[ "$mode" != --apply ]]; then
+  printf '[DRY-RUN] %s: preview only. Containment is unconfirmed.\n' "$client"
+else
+  printf '[INCOMPLETE] %s: containment is unconfirmed. No shutdown action was performed.\n' "$client" >&2
 fi
-
-CLIENT_DIR="${ENGAGEMENTS_ROOT}/${CLIENT_SLUG}"
-WS_DIR="${CLIENT_DIR}/workspace"
-
-if [[ ! -d "$WS_DIR" ]]; then
-  echo "ERROR: Client workspace does not exist: $WS_DIR" >&2
-  exit 2
+printf '%s\n' \
+  'Use the independently authenticated operator console and its trusted engagement-to-resource inventory to identify the correct resources, request isolation, and check its outcome.' \
+  'Record the operator, resource, UTC time, and independent confirmation. Escalate immediately through the verified response channel if isolation cannot be confirmed.' \
+  'Retain original logs, scopes, volumes, backups, and other evidence. Arrange acquisition using an independently identified custody location. This utility neither acquired nor authenticated evidence.' \
+  'Keep closeout and destructive cleanup on hold until authorized independent attestation covers origin, completeness, and containment.'
+if [[ "$mode" == --apply ]]; then
+  exit 4
 fi
-
-if (( APPLY == 0 )); then
-  echo "[DRY-RUN] Would deactivate client '${CLIENT_SLUG}'. Zero mutations performed."
-  exit 0
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 1: Pull VM Audit Log (if --vm-ip specified)
-# ---------------------------------------------------------------------------
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${VM_ADMIN}@${VM_IP}:/tmp/parrot-audit.jsonl" "${WS_DIR}/parrot-audit.jsonl" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 2: Verify SHA-256 Hash Chains on Local & VM Audit Logs (Fail-Closed)
-# ---------------------------------------------------------------------------
-python3 - "$WS_DIR" << 'PY'
-import hashlib
-import json
-import sys
-from pathlib import Path
-
-ws_dir = Path(sys.argv[1])
-
-def verify_chain(path: Path) -> int:
-    if not path.is_file():
-        return 0
-    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    prev = "0" * 64
-    count = 0
-    for idx, line in enumerate(lines, start=1):
-        entry = json.loads(line)
-        rec_prev = entry.get("prev_sha256")
-        rec_sha = entry.get("entry_sha256")
-        if rec_prev != prev:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (prev_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        body = {k: v for k, v in entry.items() if k != "entry_sha256"}
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        expected_sha = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
-        if rec_sha != expected_sha:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (entry_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        prev = rec_sha
-        count += 1
-    return count
-
-for fname in ("audit.jsonl", "parrot-audit.jsonl"):
-    fpath = ws_dir / fname
-    if fpath.is_file():
-        n = verify_chain(fpath)
-        print(f"Verified {n} hash-chained audit entries in {fname}")
-PY
-
-# ---------------------------------------------------------------------------
-# Phase 3: Trip Local & VM Kill Switch (kill_switch.active = true)
-# ---------------------------------------------------------------------------
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-
-python3 - "${WS_DIR}/scope.json" "$TS" << 'PY'
-import json
-import os
-import stat
-import sys
-from pathlib import Path
-
-scope_path = Path(sys.argv[1])
-ts = sys.argv[2]
-if scope_path.is_file():
-    data = json.loads(scope_path.read_text(encoding="utf-8"))
-    ks = data.setdefault("kill_switch", {})
-    ks["active"] = True
-    ks["reason"] = f"Engagement deactivated at {ts}"
-    ks["updated_at_utc"] = ts
-    scope_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.chmod(scope_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json" || true
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 4: Archive Workspace with Verified SHA-256 Digest
-# ---------------------------------------------------------------------------
-ARCHIVE_DIR="${ENGAGEMENTS_ROOT}/_archives"
-mkdir -p "$ARCHIVE_DIR"
-chmod 0700 "$ARCHIVE_DIR"
-
-TAR_PATH="${ARCHIVE_DIR}/${CLIENT_SLUG}-${TS}.tar.gz"
-tar -C "$CLIENT_DIR" -czf "$TAR_PATH" workspace
-chmod 0600 "$TAR_PATH"
-
-python3 - "$TAR_PATH" << 'PY'
-import hashlib
-import os
-import stat
-import sys
-from pathlib import Path
-
-tar_path = Path(sys.argv[1])
-digest = hashlib.sha256(tar_path.read_bytes()).hexdigest()
-sha_path = Path(f"{tar_path}.sha256")
-sha_path.write_text(f"{digest}  {tar_path.name}\n", encoding="utf-8")
-os.chmod(sha_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-# ---------------------------------------------------------------------------
-# Phase 5: Tear Down Rakazo Tier 2 Containers & Volumes
-# ---------------------------------------------------------------------------
-RAKAZO_DIR="${CLIENT_DIR}/rakazo"
-if [[ -d "$RAKAZO_DIR" ]]; then
-  (
-    cd "$RAKAZO_DIR"
-    docker compose -f docker-compose.images.yml -f docker-compose.override.yml down -v
-  )
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 6: Reset Hermes Profiles to Fail-Closed Templates & Purge Residuals
-# ---------------------------------------------------------------------------
-SAFE_WS="${REPO_ROOT}/templates"
-
-for prof in cyberzro-lead cyberzro-red cyberzro-blue cyberzro-purple-critic; do
-  PDIR="${HOME}/.hermes/profiles/${prof}"
-  if [[ -d "$PDIR" ]]; then
-    # Reset config.yaml to fail-closed template workspace
-    if [[ -f "${PDIR}/config.yaml" ]]; then
-      python3 - "${PDIR}/config.yaml" "$SAFE_WS" << 'PY'
-import os
-import re
-import stat
-import sys
-from pathlib import Path
-
-cfg_path = Path(sys.argv[1])
-safe_ws = sys.argv[2]
-raw = cfg_path.read_text(encoding="utf-8")
-raw = re.sub(r'(CYBERZRO_WORKSPACE_DIR:\s*)"[^"]*"', rf'\1"{safe_ws}"', raw)
-raw = re.sub(r'"[^"]+:/workspace:rw"', f'"{safe_ws}:/workspace:rw"', raw)
-cfg_path.write_text(raw, encoding="utf-8")
-os.chmod(cfg_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-    fi
-
-    # Purge residual credential artifacts & active-client.json
-    rm -f "${PDIR}/active-client.json" "${PDIR}/.env.bak"
-    find "$PDIR" -maxdepth 2 \( \
-      -name "*.env.bak*" -o \
-      -name "*request_dump*" -o \
-      -name "*pre_update*" \
-    \) -exec rm -rf {} +
-  fi
-done
-
-# ---------------------------------------------------------------------------
-# Phase 7: Reset Claude, Gemini, Antigravity & Codex to Fail-Closed Templates
-# ---------------------------------------------------------------------------
-python3 - "$HOME" "$REPO_ROOT" "$SAFE_WS" << 'PY'
-import json
-import re
-import sys
-from pathlib import Path
-
-home = Path(sys.argv[1])
-repo_root = Path(sys.argv[2])
-safe_ws = str(Path(sys.argv[3]))
-
-json_targets = [
-    home / ".config" / "Claude" / "claude_desktop_config.json",
-    home / ".claude.json",
-    home / ".gemini" / "settings.json",
-    repo_root / ".agents" / "mcp_config.json",
-]
-
-for cfg in json_targets:
-    if not cfg.exists():
-        continue
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    mcp = data.get("mcpServers", {})
-    if "cyberzro-ledger" in mcp:
-        mcp["cyberzro-ledger"].setdefault("env", {})["CYBERZRO_WORKSPACE_DIR"] = safe_ws
-    cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-codex_cfg = home / ".codex" / "config.toml"
-if codex_cfg.exists():
-    raw = codex_cfg.read_text(encoding="utf-8")
-    updated = re.sub(
-        r'(CYBERZRO_WORKSPACE_DIR\s*=\s*)"[^"]*"',
-        rf'\1"{safe_ws}"',
-        raw,
-    )
-    codex_cfg.write_text(updated, encoding="utf-8")
-PY
-
-echo "[APPLIED] Deactivated and archived client '${CLIENT_SLUG}'"
+exit 0
 ```
 
 ---
@@ -1238,6 +1039,7 @@ audit logging (audit.jsonl).
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import ipaddress
 import json
@@ -1275,27 +1077,40 @@ class ScopeGatekeeper:
 
     def _append_audit(self, event: dict[str, Any]) -> str:
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
-        prev = "0" * 64
-        if self.audit_path.is_file():
+        with self.audit_path.open("a+", encoding="utf-8") as fh:
+            # Multiple MCP clients run independent gatekeeper processes against
+            # one ledger. Lock the complete tail-read/hash/append transaction so
+            # two valid events cannot fork the chain from the same predecessor.
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            fh.seek(0)
             lines = [
                 ln.strip()
-                for ln in self.audit_path.read_text(encoding="utf-8").splitlines()
+                for ln in fh
                 if ln.strip()
             ]
+            prev = "0" * 64
             if lines:
                 last_entry = json.loads(lines[-1])
                 prev = last_entry["entry_sha256"]
 
-        body = dict(event)
-        body.setdefault("timestamp_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        body["prev_sha256"] = prev
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        digest = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
-        entry = dict(body)
-        entry["entry_sha256"] = digest
-        line = json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        with self.audit_path.open("a", encoding="utf-8") as fh:
+            body = dict(event)
+            body.setdefault(
+                "timestamp_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            )
+            body["prev_sha256"] = prev
+            canonical = json.dumps(
+                body, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            )
+            digest = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
+            entry = dict(body)
+            entry["entry_sha256"] = digest
+            line = json.dumps(
+                entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            )
+            fh.seek(0, os.SEEK_END)
             fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
         return digest
 
     def _check_time_window(self, scope: dict[str, Any], now: datetime) -> tuple[bool, str]:

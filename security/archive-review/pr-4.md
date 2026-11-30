@@ -1,0 +1,5 @@
+# Archive remediation review for PR #4
+
+Cooperating appenders hold a lock around the audit tail read, digest, and append. Unkeyed workload hashes establish neither provenance nor completeness. The archive supplies no independently authenticated engagement-to-host inventory, trusted deployment configuration, or pinned evidence-storage root. Its deactivation entry point is therefore a non-mutating emergency handoff: --apply reports unconfirmed containment (exit 4), directs the responder to the independently controlled operator console, and holds evidence and cleanup for attestation. It does not run a workspace-provided Compose configuration, trust a supplied host, inspect paths, or issue shutdown or deletion commands. Shell syntax and isolated synthetic CLI cases were checked; neither an archived workload nor a privileged command was executed. Working end-to-end containment and independent evidence attestation remain pending.
+
+The original proposal is preserved in Git at `b356476f4b1ec3f1ab2d7461d41b1af05cb04cb6`. This branch carries the public documentation changes as text. The repository publishes no executable release from this branch.

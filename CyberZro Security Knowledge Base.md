@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -1317,9 +1317,14 @@ class ScopeGatekeeper:
         target: str,
         *,
         action: str = "passive_osint",
-        tier: str = "tier1_hermes",
+        tier: str | None = None,
         now: datetime | None = None,
     ) -> dict[str, Any]:
+        if tier is not None:
+            reason = "Requests cannot choose an authorization tier"
+            digest = self._append_audit({"event_type": "check_target", "target": target, "action": action,
+                                         "decision": "DENY", "reason": reason})
+            return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
         now_utc = now or datetime.now(timezone.utc)
         try:
             scope = self.load_and_validate_scope()
@@ -1396,8 +1401,8 @@ class ScopeGatekeeper:
             )
             return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
 
-        if action not in allowed_actions.get(tier, []):
-            reason = f"Action '{action}' not permitted for tier '{tier}'"
+        if action not in allowed_actions.get("tier1_hermes", []):
+            reason = f"Action '{action}' not permitted for the fixed low-privilege tier"
             digest = self._append_audit(
                 {
                     "event_type": "check_target",
@@ -1634,7 +1639,7 @@ def main() -> int:
                 res = gatekeeper.evaluate_target(
                     str(args.get("target", "")),
                     action=str(args.get("action", "passive_osint")),
-                    tier=str(args.get("tier", "tier1_hermes")),
+                    tier=str(args["tier"]) if "tier" in args else None,
                 )
                 resp = {"jsonrpc": "2.0", "id": req_id, "result": res}
             else:
@@ -1709,7 +1714,6 @@ def main() -> int:
     parser.add_argument("--schema-dir", default=os.environ.get("CYBERZRO_SCHEMA_DIR", str(REPO_ROOT / "schemas")))
     parser.add_argument("--check-target", help="Pre-validate a target IP/FQDN/URL against scope.json and exit")
     parser.add_argument("--action", default="passive_osint", help="Action category to validate")
-    parser.add_argument("--tier", default="tier1_hermes", choices=["tier1_hermes", "tier2_rakazo"])
     parser.add_argument("--verify-audit", action="store_true", help="Verify SHA-256 hash chain of workspace audit.jsonl")
     parser.add_argument("--sleep-research", action="store_true", help="Run overnight offline CodeQL/Sigma/SkillOpt research loop")
     parser.add_argument("--port", type=int, default=8081)
@@ -1725,7 +1729,7 @@ def main() -> int:
         return 0
 
     if args.check_target:
-        verdict = gk.evaluate_target(args.check_target, action=args.action, tier=args.tier)
+        verdict = gk.evaluate_target(args.check_target, action=args.action)
         print(json.dumps(verdict, indent=2))
         return 0 if verdict["allowed"] else 1
 

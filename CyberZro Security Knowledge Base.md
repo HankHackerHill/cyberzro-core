@@ -186,7 +186,7 @@ exit 3
 ---
 
 ## 3. `scripts/deactivate-client.sh`
-**Purpose:** Client Closeout, SHA-256 Audit Chain Verification, Archive, Teardown & Reset
+**Current use.** This historical CLI is a preview and escalation aid. Use the [operator controls](security/controls/README.md) for emergency containment of a bound VM and offline verification of independently witnessed evidence.
 
 ```bash
 #!/bin/bash
@@ -239,6 +239,7 @@ else
 fi
 printf '%s\n' \
   'Use the independently authenticated operator console and its trusted engagement-to-resource inventory to identify the correct resources, request isolation, and check its outcome.' \
+  'For an inventory-bound local QEMU VM, use the separate operator command documented in security/controls/README.md.' \
   'Record the operator, resource, UTC time, and independent confirmation. Escalate immediately through the verified response channel if isolation cannot be confirmed.' \
   'Retain original logs, scopes, volumes, backups, and other evidence. Arrange acquisition using an independently identified custody location. This utility neither acquired nor authenticated evidence.' \
   'Keep closeout and destructive cleanup on hold until authorized independent attestation covers origin, completeness, and containment.'
@@ -915,7 +916,7 @@ class ScopeGatekeeper:
 
 def verify_audit_chain(audit_path: Path) -> int:
     """Fail closed until independent evidence of ledger authenticity is available."""
-    raise ValueError("Audit authenticity is unverified: an independent trusted ledger commitment is required")
+    raise ValueError("Audit authenticity is unverified: use security/controls/verify_audit.py with an independently witnessed final checkpoint")
 
 
 def main() -> int:

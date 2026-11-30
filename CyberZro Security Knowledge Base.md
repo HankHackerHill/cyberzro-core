@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -1247,12 +1247,66 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator, FormatChecker
 
 WEEKDAYS_UTC = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 SHELL_METACHAR_RE = re.compile(r"[;&|`$<>\\\n\r]")
+
+
+def _http_scope_parts(value: str) -> tuple[str, str, int, str]:
+    """Parse the narrow, unambiguous URL grammar accepted by this policy."""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._~:/-]+", value):
+        raise ValueError("Unsupported URL characters")
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("An absolute HTTP(S) URL is required")
+    host = parsed.hostname or ""
+    labels = host.split(".")
+    if (len(host) > 253 or len(labels) < 2 or not labels[-1][:1].isalpha()
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)):
+        raise ValueError("An ASCII DNS name is required")
+    if parsed.netloc.endswith(":"):
+        raise ValueError("Empty port")
+    port = parsed.port
+    if port == 0:
+        raise ValueError("Invalid port")
+    path = parsed.path or "/"
+    if (not re.fullmatch(r"/[A-Za-z0-9._~/-]*", path) or "//" in path
+            or any(part in {".", ".."} for part in path.split("/"))):
+        raise ValueError("Ambiguous path")
+    return parsed.scheme, host, (443 if parsed.scheme == "https" else 80) if port is None else port, path
+
+
+def _scope_url_match(candidate, rule, *, exclusion=False):
+    if candidate[:3] != rule[:3]:
+        return False
+    path = candidate[3]
+    prefix = rule[3].rstrip("/")
+    if exclusion:
+        return path.lower().startswith(prefix.lower())
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def _url_denial(target, targets, exclusions):
+    try:
+        candidate = _http_scope_parts(target)
+        excluded_urls = [_http_scope_parts(u) for u in exclusions.get("url_prefixes", [])]
+        allowed_urls = [_http_scope_parts(u) for u in targets.get("urls", [])]
+    except (TypeError, ValueError):
+        return "Malformed or unsupported URL in request or scope"
+    host = candidate[1]
+    if host in {n.lower().rstrip(".") for n in exclusions.get("fqdns", [])}:
+        return "URL host is excluded"
+    if any(_scope_url_match(candidate, rule, exclusion=True) for rule in excluded_urls):
+        return "URL path is excluded"
+    if any(_scope_url_match(candidate, rule) for rule in allowed_urls):
+        return None
+    if (candidate[2] == (443 if candidate[0] == "https" else 80)
+            and host in {n.lower() for n in targets.get("fqdns", [])}):
+        return None
+    return "URL origin or path is outside the authorized scope"
 
 
 class ScopeGatekeeper:
@@ -1413,67 +1467,14 @@ class ScopeGatekeeper:
         exclusions = scope.get("exclusions", {})
         targets = scope.get("targets", {})
 
-        # URL check
+        # URL policy is terminal: malformed URLs never fall through to DNS matching.
         if "://" in target:
-            parsed = urlparse(target)
-            host = (parsed.hostname or "").lower()
-            for ex_pref in exclusions.get("url_prefixes", []):
-                if target.lower().startswith(ex_pref.lower()):
-                    reason = f"URL matches excluded prefix '{ex_pref}'"
-                    digest = self._append_audit(
-                        {
-                            "event_type": "check_target",
-                            "target": target,
-                            "action": action,
-                            "decision": "DENY",
-                            "reason": reason,
-                        }
-                    )
-                    return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
-            if host in [f.lower() for f in exclusions.get("fqdns", [])]:
-                reason = f"URL host '{host}' is in exclusions.fqdns"
-                digest = self._append_audit(
-                    {
-                        "event_type": "check_target",
-                        "target": target,
-                        "action": action,
-                        "decision": "DENY",
-                        "reason": reason,
-                    }
-                )
-                return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
-
-            url_allowed = any(
-                target.lower().startswith(u.lower()) for u in targets.get("urls", [])
-            ) or host in [f.lower() for f in targets.get("fqdns", [])]
-            if not url_allowed:
-                reason = f"URL '{target}' is not in scope targets"
-                digest = self._append_audit(
-                    {
-                        "event_type": "check_target",
-                        "target": target,
-                        "action": action,
-                        "decision": "DENY",
-                        "reason": reason,
-                    }
-                )
-                return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
-
-            digest = self._append_audit(
-                {
-                    "event_type": "check_target",
-                    "target": target,
-                    "action": action,
-                    "decision": "ALLOW",
-                    "reason": "URL authorized in scope",
-                }
-            )
-            return {
-                "allowed": True,
-                "decision": "ALLOW",
-                "reason": "URL authorized in scope",
-                "audit_sha256": digest,
-            }
+            reason = _url_denial(target, targets, exclusions)
+            decision = "DENY" if reason else "ALLOW"
+            message = reason or "URL authorized in scope"
+            digest = self._append_audit({"event_type": "check_target", "target": target,
+                                         "action": action, "decision": decision, "reason": message})
+            return {"allowed": reason is None, "decision": decision, "reason": message, "audit_sha256": digest}
 
         # IP / CIDR check
         try:
@@ -1527,6 +1528,11 @@ class ScopeGatekeeper:
             pass
 
         # FQDN check
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", target):
+            reason = "Unsupported bare target syntax"
+            digest = self._append_audit({"event_type": "check_target", "target": target,
+                                         "action": action, "decision": "DENY", "reason": reason})
+            return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
         fqdn = target.lower().strip(".")
         if fqdn in [f.lower().strip(".") for f in exclusions.get("fqdns", [])]:
             reason = f"FQDN '{fqdn}' is explicitly excluded"

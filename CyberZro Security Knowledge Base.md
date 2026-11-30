@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -1979,7 +1979,6 @@ Combines:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -2012,33 +2011,8 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
 
 
 def build_training_dataset_from_audit(audit_jsonl: Path, output_jsonl: Path) -> int:
-    """Convert verified hash-chained engagement audit.jsonl entries into instruction-tuning records."""
-    if not audit_jsonl.is_file():
-        return 0
-    records: list[str] = []
-    for raw in audit_jsonl.read_text(encoding="utf-8").splitlines():
-        raw = raw.strip()
-        if not raw:
-            continue
-        ev = json.loads(raw)
-        rec = {
-            "instruction": (
-                f"Evaluate CyberZRO scope compliance for event_type='{ev.get('event_type')}' "
-                f"target='{ev.get('target', 'N/A')}' action='{ev.get('action', 'N/A')}'."
-            ),
-            "input": json.dumps(
-                {k: v for k, v in ev.items() if k not in ("entry_sha256", "prev_sha256")},
-                sort_keys=True,
-            ),
-            "output": json.dumps(
-                {"decision": ev.get("decision"), "reason": ev.get("reason", "Authorized")},
-                sort_keys=True,
-            ),
-        }
-        records.append(json.dumps(rec, sort_keys=True))
-    output_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    output_jsonl.write_text("\n".join(records) + ("\n" if records else ""), encoding="utf-8")
-    return len(records)
+    """Reject direct use of operational audit records as training labels."""
+    raise PermissionError("Audit-to-training export is disabled: reviewed training labels are required.")
 
 
 def score_bloodhound_attack_path_gnn(edges: list[tuple[str, str, str]]) -> dict[str, Any]:
@@ -2076,14 +2050,12 @@ def score_bloodhound_attack_path_gnn(edges: list[tuple[str, str, str]]) -> dict[
 def main() -> int:
     parser = argparse.ArgumentParser(description="CyberZRO Local Cyber-LLM Foundry")
     parser.add_argument("--profile", choices=list(MODEL_PROFILES.keys()), default="cyberzro-red-27b")
-    parser.add_argument("--audit-input", help="Path to verified audit.jsonl to convert into training JSONL")
-    parser.add_argument("--dataset-output", help="Output path for Ludwig/xTuring JSONL dataset")
+    parser.add_argument("--audit-input", help="Legacy audit export option (disabled)")
+    parser.add_argument("--dataset-output", help="Legacy dataset destination option (disabled)")
     args = parser.parse_args()
 
-    if args.audit_input and args.dataset_output:
-        count = build_training_dataset_from_audit(Path(args.audit_input), Path(args.dataset_output))
-        print(json.dumps({"status": "dataset_built", "records": count, "output": args.dataset_output}))
-        return 0
+    if args.audit_input is not None or args.dataset_output is not None:
+        parser.error("Audit-to-training export is disabled: reviewed training labels are required.")
 
     spec = MODEL_PROFILES[args.profile]
     print(json.dumps({"profile": args.profile, "foundry_spec": spec}, indent=2))
@@ -4884,6 +4856,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from harnesses.cyberzro_code_loader import enforce_airgap_env
 from infra.cyberzro_diaspora_loader import ClearanceAspect, build_purple_scorecard_card
 from infra.local_llm_foundry_loader import (
@@ -4963,10 +4937,13 @@ def test_local_llm_foundry_dataset_builder_and_pyg_gnn_attack_path_scorer(tmp_pa
         encoding="utf-8",
     )
     out_jsonl = tmp_path / "ludwig_train.jsonl"
-    n = build_training_dataset_from_audit(audit_path, out_jsonl)
-    assert n == 1
-    row = json.loads(out_jsonl.read_text(encoding="utf-8").strip())
-    assert "198.51.100.25" in row["instruction"]
+    with pytest.raises(PermissionError, match="reviewed training labels"):
+        build_training_dataset_from_audit(audit_path, out_jsonl)
+    assert not out_jsonl.exists()
+    out_jsonl.write_text("existing review", encoding="utf-8")
+    with pytest.raises(PermissionError):
+        build_training_dataset_from_audit(audit_path, out_jsonl)
+    assert out_jsonl.read_text(encoding="utf-8") == "existing review"
 
     edges = [
         ("USER_SVC_WEB", "MemberOf", "GROUP_IT_OPS"),

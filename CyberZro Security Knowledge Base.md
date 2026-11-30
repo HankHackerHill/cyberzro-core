@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -1866,7 +1866,7 @@ def build_purple_scorecard_card(
 
 services:
   dolt-red-cti-db:
-    image: dolthub/dolt-sql-server:latest
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dolt_red
     restart: unless-stopped
     networks:
@@ -1877,14 +1877,14 @@ services:
       - dolt_red_cti_data:/var/lib/dolt
 
   dragonfly-red-bus:
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dragonfly_red
     restart: unless-stopped
     networks:
       - red_cell_private
 
   pod-red-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_red
     restart: unless-stopped
     environment:
@@ -1902,7 +1902,7 @@ services:
       - red_cell_private
 
   dolt-blue-cti-db:
-    image: dolthub/dolt-sql-server:latest
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dolt_blue
     restart: unless-stopped
     networks:
@@ -1913,14 +1913,14 @@ services:
       - dolt_blue_cti_data:/var/lib/dolt
 
   dragonfly-blue-bus:
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dragonfly_blue
     restart: unless-stopped
     networks:
       - blue_cell_private
 
   pod-blue-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_blue
     restart: unless-stopped
     environment:
@@ -1938,7 +1938,7 @@ services:
       - blue_cell_private
 
   dolt-purple-cti-db:
-    image: dolthub/dolt-sql-server:latest
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dolt_purple
     restart: unless-stopped
     networks:
@@ -1949,14 +1949,14 @@ services:
       - dolt_purple_cti_data:/var/lib/dolt
 
   dragonfly-purple-bus:
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dragonfly_purple
     restart: unless-stopped
     networks:
       - purple_cell_private
 
   pod-purple-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_purple
     restart: unless-stopped
     environment:
@@ -1974,7 +1974,7 @@ services:
       - purple_cell_private
 
   dolt-white-cti-db:
-    image: dolthub/dolt-sql-server:latest
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dolt_white
     restart: unless-stopped
     networks:
@@ -1985,14 +1985,14 @@ services:
       - dolt_white_cti_data:/var/lib/dolt
 
   dragonfly-white-bus:
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_diaspora_dragonfly_white
     restart: unless-stopped
     networks:
       - white_cell_private
 
   pod-white-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_whitecell
     restart: unless-stopped
     environment:

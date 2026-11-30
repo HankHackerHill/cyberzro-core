@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -381,8 +381,71 @@ TS="$(date -u +%Y%m%dT%H%M%SZ)"
 # Phase 3: VM Scope Deployment & Atomic ~/.ssh/config Update
 # ---------------------------------------------------------------------------
 if (( SKIP_VM == 0 )) && [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json"
-  ssh "${VM_ADMIN}@${VM_IP}" "mcp_runner_group=\$(id -gn mcp-runner) && sudo mkdir -p /etc/cyberzro && sudo chown root:\${mcp_runner_group} /tmp/scope.json && sudo chmod 0640 /tmp/scope.json && sudo mv /tmp/scope.json /etc/cyberzro/scope.json"
+  # Verify the streamed bytes before publishing a group-readable scope.
+  scope_digest=$(sha256sum < "${WS_DIR}/scope.json") || { echo "Cannot read scope" >&2; exit 1; }
+  scope_digest=${scope_digest%% *}
+  [[ "$scope_digest" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid scope digest" >&2; exit 1; }
+  scope_writer=$(cat <<'CYBERZRO_SCOPE_WRITER'
+import grp, hashlib, os, pwd, secrets, sys
+from contextlib import suppress
+
+user = pwd.getpwnam("mcp-runner")
+gid = user.pw_gid
+group = grp.getgrgid(gid)
+if os.geteuid() != 0 or not user.pw_uid or not gid or group.gr_name != user.pw_name:
+    raise SystemExit("A root writer and dedicated mcp-runner group are required")
+if any(name != user.pw_name for name in group.gr_mem) or any(
+    entry.pw_name != user.pw_name and gid in os.getgrouplist(entry.pw_name, entry.pw_gid)
+    for entry in pwd.getpwall()
+):
+    raise SystemExit("The scope reader group is shared")
+
+os.umask(0o022)
+directory = "/etc/cyberzro"
+with suppress(FileExistsError):
+    os.mkdir(directory, 0o755)
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+dest = os.open(directory, flags)
+info = os.fstat(dest)
+runner_groups = os.getgrouplist(user.pw_name, gid)
+traverse = 0o010 if info.st_gid in runner_groups else 0o001
+if info.st_uid != 0 or info.st_mode & 0o022 or not info.st_mode & traverse:
+    raise SystemExit("Untrusted or inaccessible scope directory")
+with suppress(FileExistsError):
+    os.mkdir(".scope-staging", 0o700, dir_fd=dest)
+stage = os.open(".scope-staging", flags, dir_fd=dest)
+info = os.fstat(stage)
+if info.st_uid != 0 or info.st_mode & 0o077 or "system.posix_acl_default" in os.listxattr(stage):
+    raise SystemExit("Scope staging must be private to root without a default ACL")
+
+tmp = "scope-" + secrets.token_hex(16)
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=stage)
+try:
+    with os.fdopen(fd, "wb") as output:
+        digest = hashlib.sha256()
+        while chunk := sys.stdin.buffer.read(65536):
+            digest.update(chunk)
+            output.write(chunk)
+        if digest.hexdigest() != sys.argv[1]:
+            raise SystemExit("Scope transfer incomplete or source changed")
+        output.flush()
+        os.fchown(fd, 0, gid)
+        os.fchmod(fd, 0o640)
+        os.fsync(fd)
+    os.replace(tmp, "scope.json", src_dir_fd=stage, dst_dir_fd=dest)
+    os.fsync(dest)
+finally:
+    with suppress(FileNotFoundError):
+        os.unlink(tmp, dir_fd=stage)
+    os.close(stage)
+    os.close(dest)
+CYBERZRO_SCOPE_WRITER
+)
+  if ! ssh -T -o BatchMode=yes -- "${VM_ADMIN}@${VM_IP}" \
+      "sudo -n /usr/bin/python3 -I -c '$scope_writer' $scope_digest" < "${WS_DIR}/scope.json"; then
+    echo "Remote scope update failed; verify the VM scope before continuing" >&2
+    exit 1
+  fi
 
   SSH_DIR="${HOME}/.ssh"
   SSH_CFG="${SSH_DIR}/config"
@@ -775,8 +838,71 @@ if scope_path.is_file():
 PY
 
 if [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json" || true
-  ssh "${VM_ADMIN}@${VM_IP}" "mcp_runner_group=\$(id -gn mcp-runner) && sudo chown root:\${mcp_runner_group} /tmp/scope.json && sudo chmod 0640 /tmp/scope.json && sudo mv /tmp/scope.json /etc/cyberzro/scope.json" || true
+  # Verify the streamed bytes before publishing a group-readable scope.
+  scope_digest=$(sha256sum < "${WS_DIR}/scope.json") || { echo "Cannot read scope" >&2; exit 1; }
+  scope_digest=${scope_digest%% *}
+  [[ "$scope_digest" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid scope digest" >&2; exit 1; }
+  scope_writer=$(cat <<'CYBERZRO_SCOPE_WRITER'
+import grp, hashlib, os, pwd, secrets, sys
+from contextlib import suppress
+
+user = pwd.getpwnam("mcp-runner")
+gid = user.pw_gid
+group = grp.getgrgid(gid)
+if os.geteuid() != 0 or not user.pw_uid or not gid or group.gr_name != user.pw_name:
+    raise SystemExit("A root writer and dedicated mcp-runner group are required")
+if any(name != user.pw_name for name in group.gr_mem) or any(
+    entry.pw_name != user.pw_name and gid in os.getgrouplist(entry.pw_name, entry.pw_gid)
+    for entry in pwd.getpwall()
+):
+    raise SystemExit("The scope reader group is shared")
+
+os.umask(0o022)
+directory = "/etc/cyberzro"
+with suppress(FileExistsError):
+    os.mkdir(directory, 0o755)
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+dest = os.open(directory, flags)
+info = os.fstat(dest)
+runner_groups = os.getgrouplist(user.pw_name, gid)
+traverse = 0o010 if info.st_gid in runner_groups else 0o001
+if info.st_uid != 0 or info.st_mode & 0o022 or not info.st_mode & traverse:
+    raise SystemExit("Untrusted or inaccessible scope directory")
+with suppress(FileExistsError):
+    os.mkdir(".scope-staging", 0o700, dir_fd=dest)
+stage = os.open(".scope-staging", flags, dir_fd=dest)
+info = os.fstat(stage)
+if info.st_uid != 0 or info.st_mode & 0o077 or "system.posix_acl_default" in os.listxattr(stage):
+    raise SystemExit("Scope staging must be private to root without a default ACL")
+
+tmp = "scope-" + secrets.token_hex(16)
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=stage)
+try:
+    with os.fdopen(fd, "wb") as output:
+        digest = hashlib.sha256()
+        while chunk := sys.stdin.buffer.read(65536):
+            digest.update(chunk)
+            output.write(chunk)
+        if digest.hexdigest() != sys.argv[1]:
+            raise SystemExit("Scope transfer incomplete or source changed")
+        output.flush()
+        os.fchown(fd, 0, gid)
+        os.fchmod(fd, 0o640)
+        os.fsync(fd)
+    os.replace(tmp, "scope.json", src_dir_fd=stage, dst_dir_fd=dest)
+    os.fsync(dest)
+finally:
+    with suppress(FileNotFoundError):
+        os.unlink(tmp, dir_fd=stage)
+    os.close(stage)
+    os.close(dest)
+CYBERZRO_SCOPE_WRITER
+)
+  if ! ssh -T -o BatchMode=yes -- "${VM_ADMIN}@${VM_IP}" \
+      "sudo -n /usr/bin/python3 -I -c '$scope_writer' $scope_digest" < "${WS_DIR}/scope.json"; then
+    echo "Remote scope update failed; verify the VM scope before continuing" >&2
+    exit 1
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -3864,6 +3990,17 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 
+def assert_private_scope_transfer(trace: str, scope_file: Path) -> None:
+    expected_digest = hashlib.sha256(scope_file.read_bytes()).hexdigest()
+
+    assert "ssh -T -o BatchMode=yes -- parrotadmin@192.168.122.55 sudo -n /usr/bin/python3 -I -c" in trace
+    assert "Scope staging must be private to root" in trace
+    assert "os.replace(tmp, " in trace
+    assert "os.fchmod(fd, 0o640)" in trace
+    assert f"    os.close(dest)' {expected_digest}\n" in trace
+    assert ":/tmp/scope.json" not in trace
+
+
 REAL_REPO_ROOT = Path(__file__).resolve().parents[1]
 HERMES_PROFILES = (
     "cyberzro-lead",
@@ -4350,15 +4487,7 @@ def test_full_activation_hermes_separation_ai_clients_nft_and_rakazo(
     assert stat.S_IMODE(ws_dir.stat().st_mode) == 0o700
     assert stat.S_IMODE((ws_dir / "scope.json").stat().st_mode) == 0o600
     vm_trace = isolated_env.trace_log.read_text(encoding="utf-8")
-    assert f"scp -q {ws_dir}/scope.json parrotadmin@192.168.122.55:/tmp/scope.json" in vm_trace
-    assert (
-        "ssh parrotadmin@192.168.122.55 mcp_runner_group=$(id -gn mcp-runner) "
-        "&& sudo mkdir -p /etc/cyberzro "
-        "&& sudo chown root:${mcp_runner_group} /tmp/scope.json "
-        "&& sudo chmod 0640 /tmp/scope.json "
-        "&& sudo mv /tmp/scope.json /etc/cyberzro/scope.json"
-    ) in vm_trace
-    assert "chmod 0644 /etc/cyberzro/scope.json" not in vm_trace
+    assert_private_scope_transfer(vm_trace, ws_dir / "scope.json")
 
     state_schema = json.loads(
         (isolated_env.repo_root / "schemas" / "engagement-state.schema.json").read_text(
@@ -4600,6 +4729,7 @@ def test_deactivation_trips_kill_switch_verifies_audit_archives_tears_down_and_p
         assert path.exists()
 
     # Apply deactivation
+    trace_before_deactivation = isolated_env.trace_log.read_text(encoding="utf-8")
     p_deact = _run_script(
         isolated_env,
         "deactivate-client.sh",
@@ -4633,13 +4763,8 @@ def test_deactivation_trips_kill_switch_verifies_audit_archives_tears_down_and_p
     # 3. Rakazo docker compose down -v invoked
     trace = isolated_env.trace_log.read_text(encoding="utf-8")
     assert "docker compose -f docker-compose.images.yml -f docker-compose.override.yml down -v" in trace
-    assert (
-        "ssh parrotadmin@192.168.122.55 mcp_runner_group=$(id -gn mcp-runner) "
-        "&& sudo chown root:${mcp_runner_group} /tmp/scope.json "
-        "&& sudo chmod 0640 /tmp/scope.json "
-        "&& sudo mv /tmp/scope.json /etc/cyberzro/scope.json"
-    ) in trace
-    assert "chmod 0644 /etc/cyberzro/scope.json" not in trace
+    assert trace.startswith(trace_before_deactivation)
+    assert_private_scope_transfer(trace[len(trace_before_deactivation):], ws_dir / "scope.json")
 
     # 4. All 4 Hermes profiles reset to fail-closed templates AND residual credentials purged
     safe_ws = str(isolated_env.repo_root / "templates")

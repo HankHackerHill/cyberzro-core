@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -201,18 +201,7 @@ echo "==========================================================================
 
 ```bash
 #!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Client Activation Lifecycle Script (activate-client.sh)
-# Phases 1-7:
-#   1. Input, Regex, Bridge, Port & Draft 2020-12 Scope Validation
-#   2. Workspace Provisioning (0700), scope.json (0600) & engagement-state.json
-#   3. Parrot Offensive VM Scope Deploy & Managed ~/.ssh/config Rewrite (0600)
-#   4. nftables Priority -10 Egress Firewall Generation (0600)
-#   5. Hermes 4-Profile Separation of Duties Wiring (only cyberzro-red gets parrot-mcp)
-#   6. Claude, Gemini, Antigravity & Codex Atomic Config Updates + .bak.<TS>
-#   7. Rakazo Tier 2 Container Stack Secret Regeneration & Zero-Egress Override
-# Defaults to --dry-run (zero mutations) unless --apply is explicitly passed.
-# ==============================================================================
+# Validate an engagement fixture in dry-run mode. Live activation is suspended.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -329,306 +318,8 @@ if (( APPLY == 0 )); then
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Phase 2: Workspace & Engagement State Ledger Initialization
-# ---------------------------------------------------------------------------
-CLIENT_DIR="${ENGAGEMENTS_ROOT}/${CLIENT_SLUG}"
-WS_DIR="${CLIENT_DIR}/workspace"
-mkdir -p "$CLIENT_DIR" "$WS_DIR"
-chmod 0700 "$CLIENT_DIR" "$WS_DIR"
-
-cp "$SCOPE_PATH" "${WS_DIR}/scope.json"
-chmod 0600 "${WS_DIR}/scope.json"
-
-python3 - "$REPO_ROOT" "$WS_DIR" << 'PY'
-import hashlib
-import json
-import os
-import stat
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-from jsonschema import Draft202012Validator, FormatChecker
-
-repo_root = Path(sys.argv[1])
-ws_dir = Path(sys.argv[2])
-scope_file = ws_dir / "scope.json"
-scope_bytes = scope_file.read_bytes()
-scope_sha = hashlib.sha256(scope_bytes).hexdigest()
-scope = json.loads(scope_bytes.decode("utf-8"))
-
-state = {
-    "schema_version": "1.0.0",
-    "engagement_id": scope["engagement_id"],
-    "client_slug": scope["client_slug"],
-    "scope_sha256": scope_sha,
-    "activated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "phase": "INITIALIZED",
-    "findings": [],
-    "deconfliction_events": [],
-}
-state_schema = json.loads((repo_root / "schemas" / "engagement-state.schema.json").read_text(encoding="utf-8"))
-Draft202012Validator(state_schema, format_checker=FormatChecker()).validate(state)
-
-state_path = ws_dir / "engagement-state.json"
-state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-os.chmod(state_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-
-# ---------------------------------------------------------------------------
-# Phase 3: VM Scope Deployment & Atomic ~/.ssh/config Update
-# ---------------------------------------------------------------------------
-if (( SKIP_VM == 0 )) && [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json"
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mkdir -p /etc/cyberzro && sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json"
-
-  SSH_DIR="${HOME}/.ssh"
-  SSH_CFG="${SSH_DIR}/config"
-  mkdir -p "$SSH_DIR"
-  chmod 0700 "$SSH_DIR"
-  if [[ -f "$SSH_CFG" ]]; then
-    cp -p "$SSH_CFG" "${SSH_CFG}.bak.${TS}"
-  else
-    touch "$SSH_CFG"
-  fi
-
-  python3 - "$SSH_CFG" "$VM_IP" << 'PY'
-import os
-import re
-import stat
-import sys
-from pathlib import Path
-
-ssh_cfg = Path(sys.argv[1])
-vm_ip = sys.argv[2]
-raw = ssh_cfg.read_text(encoding="utf-8") if ssh_cfg.exists() else ""
-
-# 1. Strip any previous managed CYBERZRO-ACTIVE-PARROT block
-raw = re.sub(
-    r"# BEGIN CYBERZRO-ACTIVE-PARROT\n.*?# END CYBERZRO-ACTIVE-PARROT\n?",
-    "",
-    raw,
-    flags=re.DOTALL,
-)
-
-# 2. Strip any legacy unmanaged "Host parrot-mcp" stanza while preserving other Host stanzas
-lines = raw.splitlines()
-cleaned: list[str] = []
-skip_stanza = False
-for line in lines:
-    stripped = line.strip()
-    if re.match(r"^Host\s+", stripped, flags=re.IGNORECASE):
-        hosts = stripped.split()[1:]
-        if hosts == ["parrot-mcp"]:
-            skip_stanza = True
-            continue
-        else:
-            skip_stanza = False
-    if not skip_stanza:
-        cleaned.append(line)
-
-base_text = "\n".join(cleaned).rstrip()
-managed_block = (
-    f"# BEGIN CYBERZRO-ACTIVE-PARROT\n"
-    f"Host parrot-mcp\n"
-    f"    HostName {vm_ip}\n"
-    f"    User mcp-runner\n"
-    f"    StrictHostKeyChecking accept-new\n"
-    f"# END CYBERZRO-ACTIVE-PARROT\n"
-)
-final_text = (base_text + "\n\n" + managed_block) if base_text else managed_block
-ssh_cfg.write_text(final_text, encoding="utf-8")
-os.chmod(ssh_cfg, stat.S_IRUSR | stat.S_IWUSR)
-PY
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 4: nftables Egress Ruleset Generation
-# ---------------------------------------------------------------------------
-EFF_IFACE="${VM_BRIDGE_IFACE:-virbr1}"
-EFF_SUBNET="${VM_BRIDGE_SUBNET:-192.168.122.0/24}"
-EFF_GW="${VM_GATEWAY_IP:-192.168.122.1}"
-
-python3 "${REPO_ROOT}/scripts/generate_egress_nft.py" \
-  --scope "${WS_DIR}/scope.json" \
-  --output "${CLIENT_DIR}/egress-vm.nft" \
-  --bridge-iface "$EFF_IFACE" \
-  --bridge-subnet "$EFF_SUBNET" \
-  --gateway-ip "$EFF_GW"
-chmod 0600 "${CLIENT_DIR}/egress-vm.nft"
-
-# ---------------------------------------------------------------------------
-# Phase 5: Hermes 4-Profile Separation of Duties Wiring
-# ---------------------------------------------------------------------------
-if (( SKIP_HERMES == 0 )); then
-  for prof in cyberzro-lead cyberzro-red cyberzro-blue cyberzro-purple-critic; do
-    hermes profile create "$prof" || true
-    PDIR="${HOME}/.hermes/profiles/${prof}"
-    mkdir -p "${PDIR}/skills"
-    chmod 0700 "$PDIR"
-
-    # Write SOUL.md
-    cat <<EOF > "${PDIR}/SOUL.md"
-# SOUL.md — ${prof}
-Active Client: ${CLIENT_SLUG}
-Workspace: ${WS_DIR}
-All actions are strictly bounded by scope.json and audited via cyberzro-ledger.
-EOF
-
-    # Symlink skills from repo_root/.agents/skills/*
-    if [[ -d "${REPO_ROOT}/.agents/skills" ]]; then
-      for sk in "${REPO_ROOT}/.agents/skills"/*; do
-        [[ -e "$sk" ]] || continue
-        sk_name="$(basename "$sk")"
-        ln -sfn "$sk" "${PDIR}/skills/${sk_name}"
-      done
-    fi
-
-    # Build config.yaml: ONLY cyberzro-red receives parrot-mcp
-    if [[ "$prof" == "cyberzro-red" ]]; then
-      HAS_PARROT="true"
-      PARROT_YAML=$(cat <<EOF
-  parrot-mcp:
-    command: "/usr/bin/ssh"
-    args: ["parrot-mcp"]
-EOF
-)
-    else
-      HAS_PARROT="false"
-      PARROT_YAML=""
-    fi
-
-    cat <<EOF > "${PDIR}/config.yaml"
-profile: "${prof}"
-llm:
-  provider: "openai-compatible"
-  base_url: "http://127.0.0.1:${LLM_PORT}/v1"
-  models:
-    default: "${LLM_MODEL}"
-    vision: "${LLM_VISION_MODEL}"
-    approval: "${LLM_APPROVAL_MODEL}"
-execution:
-  backend: docker
-  docker_volumes:
-    - "${WS_DIR}:/workspace:rw"
-mcp_servers:
-  cyberzro-ledger:
-    command: "/usr/bin/python3"
-    args: ["${REPO_ROOT}/harnesses/scope-gatekeeper-mcp/server.py"]
-    env:
-      CYBERZRO_SCHEMA_DIR: "${REPO_ROOT}/schemas"
-      CYBERZRO_WORKSPACE_DIR: "${WS_DIR}"
-${PARROT_YAML}
-EOF
-    chmod 0600 "${PDIR}/config.yaml"
-
-    cat <<EOF > "${PDIR}/active-client.json"
-{
-  "client_slug": "${CLIENT_SLUG}",
-  "workspace_dir": "${WS_DIR}",
-  "profile": "${prof}",
-  "has_parrot_mcp": ${HAS_PARROT},
-  "activated_at_utc": "${TS}"
-}
-EOF
-    chmod 0600 "${PDIR}/active-client.json"
-  done
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 6: Atomic AI Client Config Updates (Claude, Gemini, Antigravity, Codex)
-# ---------------------------------------------------------------------------
-if (( SKIP_AI_CLIENTS == 0 )); then
-  python3 - "$HOME" "$REPO_ROOT" "$WS_DIR" "$TS" << 'PY'
-import json
-import re
-import shutil
-import sys
-from pathlib import Path
-
-home = Path(sys.argv[1])
-repo_root = Path(sys.argv[2])
-ws_dir = str(Path(sys.argv[3]))
-ts = sys.argv[4]
-
-json_targets = [
-    home / ".config" / "Claude" / "claude_desktop_config.json",
-    home / ".claude.json",
-    home / ".gemini" / "settings.json",
-    repo_root / ".agents" / "mcp_config.json",
-]
-
-for cfg in json_targets:
-    if not cfg.exists():
-        continue
-    shutil.copy2(cfg, cfg.parent / f"{cfg.name}.bak.{ts}")
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    mcp = data.setdefault("mcpServers", {})
-    ledger = mcp.setdefault(
-        "cyberzro-ledger",
-        {
-            "command": "/usr/bin/python3",
-            "args": [str(repo_root / "harnesses" / "scope-gatekeeper-mcp" / "server.py")],
-            "env": {},
-        },
-    )
-    env = ledger.setdefault("env", {})
-    env["CYBERZRO_SCHEMA_DIR"] = str(repo_root / "schemas")
-    env["CYBERZRO_WORKSPACE_DIR"] = ws_dir
-    cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-codex_cfg = home / ".codex" / "config.toml"
-if codex_cfg.exists():
-    shutil.copy2(codex_cfg, codex_cfg.parent / f"{codex_cfg.name}.bak.{ts}")
-    raw = codex_cfg.read_text(encoding="utf-8")
-    updated = re.sub(
-        r'(CYBERZRO_WORKSPACE_DIR\s*=\s*)"[^"]*"',
-        rf'\1"{ws_dir}"',
-        raw,
-    )
-    codex_cfg.write_text(updated, encoding="utf-8")
-PY
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 7: Rakazo Tier 2 Container Stack Isolation & Secret Regeneration
-# ---------------------------------------------------------------------------
-if (( SKIP_RAKAZO == 0 )) && [[ -d "${ENGAGEMENTS_ROOT}/_template-rakazo" ]]; then
-  RAKAZO_DIR="${CLIENT_DIR}/rakazo"
-  rm -rf "$RAKAZO_DIR"
-  cp -r "${ENGAGEMENTS_ROOT}/_template-rakazo" "$RAKAZO_DIR"
-  rm -f "${RAKAZO_DIR}/.env"
-
-  (
-    cd "$RAKAZO_DIR"
-    ./install-images.sh --prepare-only
-  )
-
-  COMPOSE_SLUG="${CLIENT_SLUG//-/_}"
-  cat <<EOF >> "${RAKAZO_DIR}/.env"
-COMPOSE_PROJECT_NAME=cyberzro_${COMPOSE_SLUG}
-RAKAZO_MODEL_PROVIDER_ALLOWLIST=openai-compatible
-RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0
-RAKAZO_OPENAI_COMPAT_BASE_URL=http://host.docker.internal:${LLM_PORT}/v1
-RAKAZO_LOCAL_MODELS=${LLM_VISION_MODEL},${LLM_APPROVAL_MODEL}
-EOF
-  chmod 0600 "${RAKAZO_DIR}/.env"
-
-  cat <<EOF > "${RAKAZO_DIR}/docker-compose.override.yml"
-services:
-  api:
-    volumes:
-      - "${WS_DIR}:/cyberzro-workspace:rw"
-  worker:
-    volumes:
-      - "${WS_DIR}:/cyberzro-workspace:rw"
-EOF
-  chmod 0600 "${RAKAZO_DIR}/docker-compose.override.yml"
-fi
-
-echo "[APPLIED] Activated client '${CLIENT_SLUG}' in ${CLIENT_DIR}"
+echo "ERROR: Activation is disabled. No workload or network policy was started." >&2
+exit 3
 ```
 
 ---
@@ -638,33 +329,25 @@ echo "[APPLIED] Activated client '${CLIENT_SLUG}' in ${CLIENT_DIR}"
 
 ```bash
 #!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Client Deactivation & Closeout Lifecycle Script (deactivate-client.sh)
-# Phases:
-#   1. Input Validation & Dry-Run Check
-#   2. Pull VM Audit Log (/tmp/parrot-audit.jsonl) & Verify Both SHA-256 Hash Chains
-#      (Aborts non-zero with "AUDIT HASH TAMPER" before archiving/teardown if tampered)
-#   3. Trip Local & VM Kill Switch (kill_switch.active = true)
-#   4. Archive Workspace to _archives/<slug>-<TS>.tar.gz (0600) + .sha256 in 0700 dir
-#   5. Tear Down Rakazo Tier 2 Containers & Volumes (docker compose down -v)
-#   6. Reset All 4 Hermes Profiles to Fail-Closed Templates & Purge Residual Secrets
-#   7. Reset Claude, Gemini, Antigravity & Codex Configs to Fail-Closed Templates
-# Defaults to --dry-run (zero mutations) unless --apply is explicitly passed.
-# ==============================================================================
+# Emergency stop only. Operational containment and evidence provenance require
+# independent confirmation. Apply remains incomplete; dry-run changes nothing.
 set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${CYBERZRO_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 ENGAGEMENTS_ROOT="${CYBERZRO_ENGAGEMENTS_ROOT:-${HOME}/cyberzro-engagements}"
 
 CLIENT_SLUG=""
 VM_IP=""
 VM_ADMIN="parrotadmin"
 APPLY=0
+QUARANTINE_BRIDGE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --client) CLIENT_SLUG="$2"; shift 2 ;;
+    --quarantine-bridge) QUARANTINE_BRIDGE="$2"; shift 2 ;;
     --vm-ip) VM_IP="$2"; shift 2 ;;
     --vm-admin) VM_ADMIN="$2"; shift 2 ;;
     --dry-run) APPLY=0; shift ;;
@@ -686,213 +369,88 @@ fi
 CLIENT_DIR="${ENGAGEMENTS_ROOT}/${CLIENT_SLUG}"
 WS_DIR="${CLIENT_DIR}/workspace"
 
-if [[ ! -d "$WS_DIR" ]]; then
-  echo "ERROR: Client workspace does not exist: $WS_DIR" >&2
-  exit 2
-fi
-
 if (( APPLY == 0 )); then
-  echo "[DRY-RUN] Would deactivate client '${CLIENT_SLUG}'. Zero mutations performed."
+  echo "[DRY-RUN] Would attempt supported stop steps; evidence and volumes are retained."
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Phase 1: Pull VM Audit Log (if --vm-ip specified)
-# ---------------------------------------------------------------------------
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${VM_ADMIN}@${VM_IP}:/tmp/parrot-audit.jsonl" "${WS_DIR}/parrot-audit.jsonl" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 2: Verify SHA-256 Hash Chains on Local & VM Audit Logs (Fail-Closed)
-# ---------------------------------------------------------------------------
-python3 - "$WS_DIR" << 'PY'
-import hashlib
-import json
-import sys
-from pathlib import Path
-
-ws_dir = Path(sys.argv[1])
-
-def verify_chain(path: Path) -> int:
-    if not path.is_file():
-        return 0
-    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    prev = "0" * 64
-    count = 0
-    for idx, line in enumerate(lines, start=1):
-        entry = json.loads(line)
-        rec_prev = entry.get("prev_sha256")
-        rec_sha = entry.get("entry_sha256")
-        if rec_prev != prev:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (prev_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        body = {k: v for k, v in entry.items() if k != "entry_sha256"}
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        expected_sha = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
-        if rec_sha != expected_sha:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (entry_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        prev = rec_sha
-        count += 1
-    return count
-
-for fname in ("audit.jsonl", "parrot-audit.jsonl"):
-    fpath = ws_dir / fname
-    if fpath.is_file():
-        n = verify_chain(fpath)
-        print(f"Verified {n} hash-chained audit entries in {fname}")
-PY
-
-# ---------------------------------------------------------------------------
-# Phase 3: Trip Local & VM Kill Switch (kill_switch.active = true)
-# ---------------------------------------------------------------------------
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-
-python3 - "${WS_DIR}/scope.json" "$TS" << 'PY'
-import json
-import os
-import stat
-import sys
-from pathlib import Path
-
-scope_path = Path(sys.argv[1])
-ts = sys.argv[2]
-if scope_path.is_file():
-    data = json.loads(scope_path.read_text(encoding="utf-8"))
-    ks = data.setdefault("kill_switch", {})
-    ks["active"] = True
-    ks["reason"] = f"Engagement deactivated at {ts}"
-    ks["updated_at_utc"] = ts
-    scope_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.chmod(scope_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json" || true
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 4: Archive Workspace with Verified SHA-256 Digest
-# ---------------------------------------------------------------------------
-ARCHIVE_DIR="${ENGAGEMENTS_ROOT}/_archives"
-mkdir -p "$ARCHIVE_DIR"
-chmod 0700 "$ARCHIVE_DIR"
-
-TAR_PATH="${ARCHIVE_DIR}/${CLIENT_SLUG}-${TS}.tar.gz"
-tar -C "$CLIENT_DIR" -czf "$TAR_PATH" workspace
-chmod 0600 "$TAR_PATH"
-
-python3 - "$TAR_PATH" << 'PY'
-import hashlib
-import os
-import stat
-import sys
-from pathlib import Path
-
-tar_path = Path(sys.argv[1])
-digest = hashlib.sha256(tar_path.read_bytes()).hexdigest()
-sha_path = Path(f"{tar_path}.sha256")
-sha_path.write_text(f"{digest}  {tar_path.name}\n", encoding="utf-8")
-os.chmod(sha_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-# ---------------------------------------------------------------------------
-# Phase 5: Tear Down Rakazo Tier 2 Containers & Volumes
-# ---------------------------------------------------------------------------
-RAKAZO_DIR="${CLIENT_DIR}/rakazo"
-if [[ -d "$RAKAZO_DIR" ]]; then
-  (
-    cd "$RAKAZO_DIR"
-    docker compose -f docker-compose.images.yml -f docker-compose.override.yml down -v
-  )
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 6: Reset Hermes Profiles to Fail-Closed Templates & Purge Residuals
-# ---------------------------------------------------------------------------
-SAFE_WS="${REPO_ROOT}/templates"
-
-for prof in cyberzro-lead cyberzro-red cyberzro-blue cyberzro-purple-critic; do
-  PDIR="${HOME}/.hermes/profiles/${prof}"
-  if [[ -d "$PDIR" ]]; then
-    # Reset config.yaml to fail-closed template workspace
-    if [[ -f "${PDIR}/config.yaml" ]]; then
-      python3 - "${PDIR}/config.yaml" "$SAFE_WS" << 'PY'
-import os
-import re
-import stat
-import sys
-from pathlib import Path
-
-cfg_path = Path(sys.argv[1])
-safe_ws = sys.argv[2]
-raw = cfg_path.read_text(encoding="utf-8")
-raw = re.sub(r'(CYBERZRO_WORKSPACE_DIR:\s*)"[^"]*"', rf'\1"{safe_ws}"', raw)
-raw = re.sub(r'"[^"]+:/workspace:rw"', f'"{safe_ws}:/workspace:rw"', raw)
-cfg_path.write_text(raw, encoding="utf-8")
-os.chmod(cfg_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-    fi
-
-    # Purge residual credential artifacts & active-client.json
-    rm -f "${PDIR}/active-client.json" "${PDIR}/.env.bak"
-    find "$PDIR" -maxdepth 2 \( \
-      -name "*.env.bak*" -o \
-      -name "*request_dump*" -o \
-      -name "*pre_update*" \
-    \) -exec rm -rf {} +
+if [[ -n "$QUARANTINE_BRIDGE" ]]; then
+  if ! "${SCRIPT_DIR}/apply_egress_nft.sh" --quarantine-bridge "$QUARANTINE_BRIDGE"; then
+    echo "VM network isolation remains incomplete; continuing the local stop." >&2
   fi
-done
+fi
 
-# ---------------------------------------------------------------------------
-# Phase 7: Reset Claude, Gemini, Antigravity & Codex to Fail-Closed Templates
-# ---------------------------------------------------------------------------
-python3 - "$HOME" "$REPO_ROOT" "$SAFE_WS" << 'PY'
+# Pin each directory before inspecting or replacing the scope. Preserve its old bytes.
+lock_local() {
+  python3 -I - "$WS_DIR" "$CLIENT_SLUG" "${1:-}" <<'PY_LOCAL'
+from contextlib import ExitStack
+from datetime import datetime, timezone
 import json
-import re
-import sys
+import os
 from pathlib import Path
+import secrets
+import stat
+import sys
 
-home = Path(sys.argv[1])
-repo_root = Path(sys.argv[2])
-safe_ws = str(Path(sys.argv[3]))
+workspace, slug, payload = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+if not workspace.is_absolute() or ".." in workspace.parts:
+    raise SystemExit("A trusted absolute engagement path is required")
+directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+limit = 8 * 1024 * 1024
 
-json_targets = [
-    home / ".config" / "Claude" / "claude_desktop_config.json",
-    home / ".claude.json",
-    home / ".gemini" / "settings.json",
-    repo_root / ".agents" / "mcp_config.json",
-]
+with ExitStack() as opened:
+    parent = os.open("/", directory)
+    opened.callback(os.close, parent)
+    for name in workspace.parts[1:]:
+        parent = os.open(name, directory, dir_fd=parent)
+        opened.callback(os.close, parent)
+        info = os.fstat(parent)
+        if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise SystemExit("Unsafe scope ancestry; apply the stop through a trusted operator")
+    fd = os.open("scope.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise SystemExit("Unsafe scope metadata")
+        original = source.read(limit + 1)
+    if len(original) > limit:
+        raise SystemExit("Scope exceeds size bound")
+    data = json.loads(original)
+    if not isinstance(data, dict) or data.get("client_slug") != slug:
+        raise SystemExit("Local scope client mismatch")
+    data["kill_switch"] = {"active": True, "reason": "Emergency containment",
+                           "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    locked = (json.dumps(data, indent=2) + "\n").encode()
+    def write_new(name, contents):
+        fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        with os.fdopen(fd, "wb") as out:
+            out.write(contents)
+            out.flush()
+            os.fsync(out.fileno())
+    token = secrets.token_hex(12)
+    write_new(".scope-before-stop." + token + ".json", original)
+    os.fsync(parent)
+    pending = ".scope-stop." + token + ".json"
+    write_new(pending, locked)
+    os.replace(pending, "scope.json", src_dir_fd=parent, dst_dir_fd=parent)
+    os.fsync(parent)
+    if payload:
+        with open(payload, "xb") as out:
+            out.write(locked)
+PY_LOCAL
+}
 
-for cfg in json_targets:
-    if not cfg.exists():
-        continue
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    mcp = data.get("mcpServers", {})
-    if "cyberzro-ledger" in mcp:
-        mcp["cyberzro-ledger"].setdefault("env", {})["CYBERZRO_WORKSPACE_DIR"] = safe_ws
-    cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+if ! lock_local; then
+  echo "ERROR: The local stop flag could not be confirmed." >&2
+fi
+if [[ -n "$VM_IP" ]]; then
+  echo "The remote VM stop requires a separately trusted management path." >&2
+fi
 
-codex_cfg = home / ".codex" / "config.toml"
-if codex_cfg.exists():
-    raw = codex_cfg.read_text(encoding="utf-8")
-    updated = re.sub(
-        r'(CYBERZRO_WORKSPACE_DIR\s*=\s*)"[^"]*"',
-        rf'\1"{safe_ws}"',
-        raw,
-    )
-    codex_cfg.write_text(updated, encoding="utf-8")
-PY
 
-echo "[APPLIED] Deactivated and archived client '${CLIENT_SLUG}'"
+echo "PARTIAL: Workload stop and network isolation require independent confirmation." >&2
+echo "Audit provenance and closeout remain pending. Existing logs, volumes and profiles are retained." >&2
+exit 4
 ```
 
 ---
@@ -902,17 +460,12 @@ echo "[APPLIED] Deactivated and archived client '${CLIENT_SLUG}'"
 
 ```python
 #!/usr/bin/env python3
-"""Generate deterministic nftables egress firewall ruleset from validated scope.json.
-
-Enforces priority -10 filter hooks, RFC1918 blocking, IPv6 egress blocking,
-host-inbound drop (CZ_DROP_IN_HOST), IPv6 forward drop (CZ_DROP_FWD_V6),
-exclusion CIDRs before allowed target CIDRs, and kill-switch lockdown mode.
-"""
+"""Generate a deny-all quarantine for the selected VM bridge."""
 
 from __future__ import annotations
 
 import argparse
-import ipaddress
+import re
 import json
 import os
 import stat
@@ -928,100 +481,27 @@ def generate_nft_ruleset(
     bridge_subnet: str = "192.168.122.0/24",
     gateway_ip: str = "192.168.122.1",
 ) -> str:
-    client_slug = scope["client_slug"]
-    table_slug = client_slug.replace("-", "_")
-    table_name = f"cyberzro_egress_{table_slug}"
-    kill_active = bool(scope.get("kill_switch", {}).get("active", True))
-
-    targets = scope.get("targets", {})
-    exclusions = scope.get("exclusions", {})
-    egress = scope.get("egress_policy", {})
-
-    allowed_cidrs = [str(ipaddress.ip_network(c, strict=False)) for c in targets.get("cidrs", [])]
-    excluded_cidrs = [
-        str(ipaddress.ip_network(c, strict=False)) for c in exclusions.get("cidrs", [])
-    ]
-    dns_servers = [str(ipaddress.ip_address(d)) for d in egress.get("allowed_dns_servers", ["9.9.9.9"])]
-    block_rfc1918 = bool(egress.get("block_rfc1918_default", True))
-    block_ipv6 = bool(egress.get("block_ipv6_egress", True))
-
-    lines: list[str] = [
-        "#!/usr/sbin/nft -f",
-        f"# CyberZRO Egress Firewall for client: {client_slug}",
-        f"# Engagement ID: {scope.get('engagement_id', 'UNKNOWN')}",
-    ]
-
-    if kill_active:
-        lines.append("# MODE: KILL-SWITCH LOCKDOWN PREVIEW (ZERO TARGET EGRESS PERMITTED)")
-    else:
-        lines.append("# MODE: ACTIVE SCOPED ENGAGEMENT")
-
-    lines.extend(
-        [
-            f"table inet {table_name} {{",
-            "    chain host_input_guard {",
-            "        type filter hook input priority -10; policy accept;",
-            f'        iifname "{bridge_iface}" ip saddr {bridge_subnet} ip daddr {gateway_ip} tcp dport 22 accept',
-            f'        iifname "{bridge_iface}" log prefix "CZ_DROP_IN_HOST " drop',
-            "    }",
-            "",
-            "    chain vm_forward_guard {",
-            "        type filter hook forward priority -10; policy accept;",
-            "        ct state established,related accept",
-        ]
-    )
-
-    if block_ipv6:
-        lines.append(
-            f'        iifname "{bridge_iface}" meta nfproto ipv6 log prefix "CZ_DROP_FWD_V6 " drop'
-        )
-
-    if kill_active:
-        lines.append(
-            f'        iifname "{bridge_iface}" log prefix "CZ_DROP_KILLSWITCH " drop'
-        )
-    else:
-        # 1. Explicit exclusion CIDRs dropped first
-        for ex in excluded_cidrs:
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {ex} log prefix "CZ_DROP_EXCLUDED " drop'
-            )
-
-        # 2. Allowed DNS servers (UDP/TCP 53)
-        if dns_servers:
-            dns_set = ", ".join(dns_servers)
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {{ {dns_set} }} udp dport 53 accept'
-            )
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {{ {dns_set} }} tcp dport 53 accept'
-            )
-
-        # 3. Explicitly scoped target CIDRs
-        for cidr in allowed_cidrs:
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {cidr} accept'
-            )
-
-        # 4. Block RFC1918 lateral movement by default
-        if block_rfc1918:
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }} log prefix "CZ_DROP_RFC1918 " drop'
-            )
-
-        # 5. Default deny all remaining VM forward egress
-        lines.append(
-            f'        iifname "{bridge_iface}" log prefix "CZ_DROP_OUT_OF_SCOPE " drop'
-        )
-
-    lines.extend(
-        [
-            "    }",
-            "}",
-            "",
-        ]
-    )
-    return "\n".join(lines)
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", bridge_iface):
+        raise ValueError("Invalid bridge interface")
+    # This generator offers quarantine only. Scope allowlists and conntrack state
+    # cannot create an exception for traffic involving this VM bridge.
+    return "\n".join([
+        f"table inet cz_quarantine_{bridge_iface.encode('ascii').hex()} {{",
+        "    chain vm_input {",
+        "        type filter hook input priority -30; policy accept;",
+        f'        iifname "{bridge_iface}" drop',
+        "    }",
+        "    chain vm_output {",
+        "        type filter hook output priority -30; policy accept;",
+        f'        oifname "{bridge_iface}" drop',
+        "    }",
+        "    chain vm_forward {",
+        "        type filter hook forward priority -30; policy accept;",
+        f'        iifname "{bridge_iface}" drop',
+        f'        oifname "{bridge_iface}" drop',
+        "    }",
+        "}", "",
+    ])
 
 
 def main() -> int:
@@ -6381,3 +5861,75 @@ git add tests/test_client_lifecycle.py && git commit -m "test(lifecycle): add is
 ````
 
 ---
+
+## Emergency bridge quarantine helper
+
+`scripts/apply_egress_nft.sh`
+
+````bash
+#!/usr/bin/env bash
+# Emergency IP-layer drop rules only. Read-back yields exit 4 for incomplete isolation.
+set -euo pipefail
+if [[ $# != 2 || "$1" != "--quarantine-bridge" || ! "$2" =~ ^[A-Za-z0-9_.:-]{1,15}$ ]]; then
+  echo "Usage: apply_egress_nft.sh --quarantine-bridge INTERFACE" >&2
+  exit 2
+fi
+iface="$2"
+if [[ "$EUID" != 0 || ! -d "/sys/class/net/$iface/bridge" ]]; then
+  echo "ERROR: Root and an existing local Linux bridge are required." >&2
+  exit 2
+fi
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Encode, instead of normalizing, to preserve distinct per-interface tables.
+table="cz_quarantine_$(printf '%s' "$iface" | od -An -v -tx1 | tr -d ' \n')"
+policy="$(cat <<RULES
+add table inet $table
+delete table inet $table
+table inet $table {
+  chain vm_input {
+    type filter hook input priority -30; policy accept;
+    iifname "$iface" drop
+  }
+  chain vm_output {
+    type filter hook output priority -30; policy accept;
+    oifname "$iface" drop
+  }
+  chain vm_forward {
+    type filter hook forward priority -30; policy accept;
+    iifname "$iface" drop
+    oifname "$iface" drop
+  }
+}
+RULES
+)"
+nft --check -f - <<< "$policy"
+nft -f - <<< "$policy"
+nft --json list table inet "$table" | python3 -I -c '
+import json, sys
+table, iface = sys.argv[1:]
+records = json.load(sys.stdin)["nftables"]
+expected = {"vm_input": ("input", ["iifname"]), "vm_output": ("output", ["oifname"]), "vm_forward": ("forward", ["iifname","oifname"])}
+chains, rules = {}, {k: [] for k in expected}
+for r in records:
+    if "chain" in r:
+        c=r["chain"]
+        if (c["family"],c["table"],c["type"],c["prio"],c["policy"]) != ("inet",table,"filter",-30,"accept"):
+            raise SystemExit("Quarantine chain verification failed")
+        chains[c["name"]]=c["hook"]
+    elif "rule" in r:
+        v=r["rule"]
+        if (v["family"],v["table"]) != ("inet",table) or v["chain"] not in expected:
+            raise SystemExit("Unexpected quarantine rule")
+        rules[v["chain"]].append(v["expr"])
+if chains != {name: row[0] for name,row in expected.items()}:
+    raise SystemExit("Quarantine hooks do not match")
+for name, (_, keys) in expected.items():
+    wanted = [[{"match":{"op":"==","left":{"meta":{"key":key}},"right":iface}},{"drop":None}] for key in keys]
+    if rules[name] != wanted:
+        raise SystemExit("Quarantine rule read-back failed")
+' "$table" "$iface"
+# The inet hooks do not establish isolation of traffic switched at layer 2.
+# Keep the installed protective rules, and leave containment incomplete.
+printf 'PARTIAL: Verified inet drop rules for %s. Bridge isolation requires independent confirmation.\n' "$iface" >&2
+exit 4
+````

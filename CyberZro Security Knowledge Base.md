@@ -17,7 +17,7 @@
 | 6 | `harnesses/scope-gatekeeper-mcp/server.py` | `python` | 424 | 16703 | Draft 2020-12 ScopeGatekeeper MCP Server & SHA-256 Hash-Chained Audit Ledger |
 | 7 | `harnesses/cyberzro-code/cyberzro_code_cli.py` | `python` | 108 | 4221 | Hardened Air-Gapped Loopback CLI Wrapper (127.0.0.1:8081) |
 | 8 | `infra/cyberzro-diaspora/scope_aspects.py` | `python` | 75 | 2528 | Cryptographic Engagement Clearance Aspects & 5-Tier Purple Scorecard Signer |
-| 9 | `infra/cyberzro-diaspora/docker-compose.warroom.yml` | `yaml` | 100 | 3144 | 4-Pod Air-Gapped Federated Analyst War-Room Docker Compose Stack |
+| 9 | `infra/cyberzro-diaspora/docker-compose.warroom.yml` | `yaml` | 169 | 5038 | 4-Pod Air-Gapped War-Room Stack with Per-Cell Private Data Planes |
 | 10 | `infra/local-llm-foundry/train_cyberzro_foundry.py` | `python` | 125 | 4721 | Local Cyber-LLM Foundry Dataset Builder & PyG GATv2 Attack-Path Scorer |
 | 11 | `CYBERZRO_COMMAND_CENTER_DIST/07_CUSTOM_FORKS_AND_LOCAL_AI_FOUNDRY/local-llm-foundry/ludwig-cyberzro-llm.yaml` | `yaml` | 49 | 922 | Ludwig + DeepSpeed ZeRO-3 4-Bit QLoRA Config |
 | 12 | `schemas/scope.schema.json` | `json` | 170 | 5138 | Draft 2020-12 JSON Schema for scope.json |
@@ -1856,29 +1856,32 @@ def build_purple_scorecard_card(
 ---
 
 ## 9. `infra/cyberzro-diaspora/docker-compose.warroom.yml`
-**Purpose:** 4-Pod Air-Gapped Federated Analyst War-Room Docker Compose Stack
+**Purpose:** 4-Pod Air-Gapped War-Room Stack with Per-Cell Private Data Planes
 
 ```yaml
 # CyberZRO-Diaspora — 4-Pod Federated Analyst War-Room Social Network Stack
 # Forked from diaspora/diaspora + signalapp/libsignal + toeverything/AFFiNE + dolthub/dolt
-# Federated strictly over internal Netmaker WireGuard mesh behind OpenNHP stealth knocking.
+# Each trust domain is single-homed to its own internal network and dedicated datastores.
+# Cross-cell transport is intentionally absent; add no multi-homed relay to this stack.
 
 services:
-  dolt-cti-db:
+  dolt-red-cti-db:
     image: dolthub/dolt-sql-server:latest
-    container_name: cyberzro_diaspora_dolt
+    container_name: cyberzro_diaspora_dolt_red
     restart: unless-stopped
     networks:
-      - cyberzro_warroom_mesh
+      red_cell_private:
+        aliases:
+          - dolt-cti-db
     volumes:
-      - dolt_cti_data:/var/lib/dolt
+      - dolt_red_cti_data:/var/lib/dolt
 
-  dragonfly-bus:
+  dragonfly-red-bus:
     image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
-    container_name: cyberzro_diaspora_dragonfly
+    container_name: cyberzro_diaspora_dragonfly_red
     restart: unless-stopped
     networks:
-      - cyberzro_warroom_mesh
+      - red_cell_private
 
   pod-red-cell:
     image: cyberzro/diaspora-warroom:v5.0
@@ -1889,14 +1892,32 @@ services:
       CELL_ROLE: "RED_OFFENSIVE_SWARM"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/0"
+      REDIS_URL: "redis://dragonfly-red-bus:6379/0"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-red@red.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-red-cti-db
+      - dragonfly-red-bus
     networks:
-      - cyberzro_warroom_mesh
+      - red_cell_private
+
+  dolt-blue-cti-db:
+    image: dolthub/dolt-sql-server:latest
+    container_name: cyberzro_diaspora_dolt_blue
+    restart: unless-stopped
+    networks:
+      blue_cell_private:
+        aliases:
+          - dolt-cti-db
+    volumes:
+      - dolt_blue_cti_data:/var/lib/dolt
+
+  dragonfly-blue-bus:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    container_name: cyberzro_diaspora_dragonfly_blue
+    restart: unless-stopped
+    networks:
+      - blue_cell_private
 
   pod-blue-cell:
     image: cyberzro/diaspora-warroom:v5.0
@@ -1907,14 +1928,32 @@ services:
       CELL_ROLE: "BLUE_DEFENSIVE_SOC"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/1"
+      REDIS_URL: "redis://dragonfly-blue-bus:6379/1"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-blue@blue.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-blue-cti-db
+      - dragonfly-blue-bus
     networks:
-      - cyberzro_warroom_mesh
+      - blue_cell_private
+
+  dolt-purple-cti-db:
+    image: dolthub/dolt-sql-server:latest
+    container_name: cyberzro_diaspora_dolt_purple
+    restart: unless-stopped
+    networks:
+      purple_cell_private:
+        aliases:
+          - dolt-cti-db
+    volumes:
+      - dolt_purple_cti_data:/var/lib/dolt
+
+  dragonfly-purple-bus:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    container_name: cyberzro_diaspora_dragonfly_purple
+    restart: unless-stopped
+    networks:
+      - purple_cell_private
 
   pod-purple-cell:
     image: cyberzro/diaspora-warroom:v5.0
@@ -1925,14 +1964,32 @@ services:
       CELL_ROLE: "PURPLE_VALIDATION_ENGINE"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/2"
+      REDIS_URL: "redis://dragonfly-purple-bus:6379/2"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-purple-critic@purple.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-purple-cti-db
+      - dragonfly-purple-bus
     networks:
-      - cyberzro_warroom_mesh
+      - purple_cell_private
+
+  dolt-white-cti-db:
+    image: dolthub/dolt-sql-server:latest
+    container_name: cyberzro_diaspora_dolt_white
+    restart: unless-stopped
+    networks:
+      white_cell_private:
+        aliases:
+          - dolt-cti-db
+    volumes:
+      - dolt_white_cti_data:/var/lib/dolt
+
+  dragonfly-white-bus:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    container_name: cyberzro_diaspora_dragonfly_white
+    restart: unless-stopped
+    networks:
+      - white_cell_private
 
   pod-white-cell:
     image: cyberzro/diaspora-warroom:v5.0
@@ -1943,23 +2000,39 @@ services:
       CELL_ROLE: "WHITE_CELL_GOVERNANCE"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/3"
+      REDIS_URL: "redis://dragonfly-white-bus:6379/3"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-lead@whitecell.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-white-cti-db
+      - dragonfly-white-bus
     networks:
-      - cyberzro_warroom_mesh
+      - white_cell_private
 
 networks:
-  cyberzro_warroom_mesh:
+  red_cell_private:
+    driver: bridge
+    internal: true
+  blue_cell_private:
+    driver: bridge
+    internal: true
+  purple_cell_private:
+    driver: bridge
+    internal: true
+  white_cell_private:
     driver: bridge
     internal: true
 
 volumes:
-  dolt_cti_data:
+  dolt_red_cti_data:
+  dolt_blue_cti_data:
+  dolt_purple_cti_data:
+  dolt_white_cti_data:
 ```
+
+Each pod is single-homed with one cell-local Dragonfly bus and Dolt instance. The shared
+bus, shared bridge, public port bindings, and cross-cell relay paths are intentionally absent.
+Redis database selectors remain only for compatibility; dedicated services and networks enforce trust separation.
 
 ---
 

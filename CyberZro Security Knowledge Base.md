@@ -1789,9 +1789,18 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+
+
+_PURPLE_CARD_TYPE = "cyberzro_purple_outcome_v5"
+_PURPLE_SIGNER_ROLE = "PURPLE_VALIDATION_ENGINE"
+_PURPLE_SIGNATURE_ALGORITHM = "HMAC-SHA256"
+_PURPLE_SIGNATURE_DOMAIN = b"cyberzro:purple-scorecard:v5\x00"
+_MIN_SIGNING_KEY_BYTES = 32
 
 
 @dataclass(frozen=True)
@@ -1824,7 +1833,10 @@ def build_purple_scorecard_card(
     outcome_tier: int,
     rule_id: str,
     evidence_sha256: str,
+    signer_key_id: str,
+    signing_key: bytes,
 ) -> dict[str, Any]:
+    """Build a card authenticated by a Purple key kept outside engagement state."""
     tier_labels = {
         1: "1_PREVENTED",
         2: "2_ALERTED_AND_TRIAGED",
@@ -1834,9 +1846,16 @@ def build_purple_scorecard_card(
     }
     if outcome_tier not in tier_labels:
         raise ValueError(f"Invalid 5-tier outcome: {outcome_tier}")
+    if not isinstance(signer_key_id, str) or not signer_key_id:
+        raise ValueError("Purple scorecard signer_key_id must not be empty")
+    if not isinstance(signing_key, bytes) or len(signing_key) < _MIN_SIGNING_KEY_BYTES:
+        raise ValueError("Purple scorecard signing_key must contain at least 32 secret bytes")
+    if hmac.compare_digest(signing_key, scope_sha256.encode("utf-8")):
+        raise ValueError("Purple scorecard signing_key must be independent of scope_sha256")
 
     payload = {
-        "card_type": "cyberzro_purple_outcome_v5",
+        "card_type": _PURPLE_CARD_TYPE,
+        "card_id": secrets.token_hex(16),
         "engagement_id": engagement_id,
         "scope_sha256": scope_sha256,
         "mitre_attack_v20_technique": technique_id,
@@ -1845,12 +1864,54 @@ def build_purple_scorecard_card(
         "detection_rule_id": rule_id,
         "evidence_sha256": evidence_sha256,
         "published_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "signer_role": _PURPLE_SIGNER_ROLE,
+        "signer_key_id": signer_key_id,
+        "signature_algorithm": _PURPLE_SIGNATURE_ALGORITHM,
     }
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    payload["card_signature_sha256"] = hmac.new(
-        scope_sha256.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256
-    ).hexdigest()
+    payload["card_signature_sha256"] = _sign_purple_scorecard(payload, signing_key)
     return payload
+
+
+def verify_purple_scorecard_card(
+    card: Mapping[str, Any],
+    *,
+    authorized_purple_keys: Mapping[str, bytes],
+    consumed_card_ids: Set[str],
+) -> bool:
+    """Verify Purple signer authorization, card integrity, and replay state."""
+    if (
+        card.get("card_type") != _PURPLE_CARD_TYPE
+        or card.get("signer_role") != _PURPLE_SIGNER_ROLE
+        or card.get("signature_algorithm") != _PURPLE_SIGNATURE_ALGORITHM
+    ):
+        return False
+
+    card_id = card.get("card_id")
+    signer_key_id = card.get("signer_key_id")
+    signature = card.get("card_signature_sha256")
+    if (
+        not isinstance(card_id, str)
+        or not card_id
+        or card_id in consumed_card_ids
+        or not isinstance(signer_key_id, str)
+        or not isinstance(signature, str)
+    ):
+        return False
+
+    signing_key = authorized_purple_keys.get(signer_key_id)
+    if not isinstance(signing_key, bytes) or len(signing_key) < _MIN_SIGNING_KEY_BYTES:
+        return False
+
+    unsigned_card = dict(card)
+    del unsigned_card["card_signature_sha256"]
+    expected_signature = _sign_purple_scorecard(unsigned_card, signing_key)
+    return hmac.compare_digest(signature, expected_signature)
+
+
+def _sign_purple_scorecard(payload: Mapping[str, Any], signing_key: bytes) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    message = _PURPLE_SIGNATURE_DOMAIN + canonical.encode("utf-8")
+    return hmac.new(signing_key, message, hashlib.sha256).hexdigest()
 ```
 
 ---
@@ -2583,6 +2644,7 @@ sys.modules["scope_aspects"] = _M
 _S.loader.exec_module(_M)
 ClearanceAspect = _M.ClearanceAspect
 build_purple_scorecard_card = _M.build_purple_scorecard_card
+verify_purple_scorecard_card = _M.verify_purple_scorecard_card
 ```
 
 ---
@@ -4867,7 +4929,7 @@ def test_shell_metacharacter_and_out_of_window_rejected(
 ---
 
 ## 28. `tests/test_custom_forks_and_foundry.py`
-**Purpose:** 4 Custom Fork & Local AI Foundry Pytest Tests
+**Purpose:** 5 Custom Fork & Local AI Foundry Pytest Tests
 
 ```python
 #!/usr/bin/env python3
@@ -4885,7 +4947,11 @@ import sys
 from pathlib import Path
 
 from harnesses.cyberzro_code_loader import enforce_airgap_env
-from infra.cyberzro_diaspora_loader import ClearanceAspect, build_purple_scorecard_card
+from infra.cyberzro_diaspora_loader import (
+    ClearanceAspect,
+    build_purple_scorecard_card,
+    verify_purple_scorecard_card,
+)
 from infra.local_llm_foundry_loader import (
     MODEL_PROFILES,
     build_training_dataset_from_audit,
@@ -4929,16 +4995,61 @@ def test_cyberzro_diaspora_clearance_aspects_enforce_blind_replay_barrier() -> N
     # Blue cell MUST NOT see Red cell posts during blind replay
     assert red_aspect.can_cell_view("BLUE_DEFENSIVE_SOC") is False
 
+
+def test_cyberzro_diaspora_scorecards_require_authorized_purple_key() -> None:
+    scope_sha256 = "b" * 64
+    purple_signing_key = bytes.fromhex("11" * 32)
     card = build_purple_scorecard_card(
         engagement_id="CZ-2026-ACME01",
-        scope_sha256="b" * 64,
+        scope_sha256=scope_sha256,
         technique_id="T1558.003",
         outcome_tier=1,
         rule_id="SIGMA-AD-DECEPTICON-SPN-001",
         evidence_sha256="c" * 64,
+        signer_key_id="purple-primary-2026",
+        signing_key=purple_signing_key,
     )
     assert card["outcome_label"] == "1_PREVENTED"
     assert len(card["card_signature_sha256"]) == 64
+    assert verify_purple_scorecard_card(
+        card,
+        authorized_purple_keys={"purple-primary-2026": purple_signing_key},
+        consumed_card_ids=set(),
+    )
+
+    try:
+        build_purple_scorecard_card(
+            engagement_id="CZ-2026-ACME01",
+            scope_sha256=scope_sha256,
+            technique_id="T1558.003",
+            outcome_tier=5,
+            rule_id="ATTACKER-CONTROLLED",
+            evidence_sha256="d" * 64,
+            signer_key_id="purple-primary-2026",
+            signing_key=scope_sha256.encode("utf-8"),
+        )
+    except ValueError as exc:
+        assert "independent of scope_sha256" in str(exc)
+    else:
+        raise AssertionError("Public scope digest was accepted as a signing key")
+
+    tampered_card = dict(card)
+    tampered_card["outcome_tier"] = 5
+    assert not verify_purple_scorecard_card(
+        tampered_card,
+        authorized_purple_keys={"purple-primary-2026": purple_signing_key},
+        consumed_card_ids=set(),
+    )
+    assert not verify_purple_scorecard_card(
+        card,
+        authorized_purple_keys={},
+        consumed_card_ids=set(),
+    )
+    assert not verify_purple_scorecard_card(
+        card,
+        authorized_purple_keys={"purple-primary-2026": purple_signing_key},
+        consumed_card_ids={card["card_id"]},
+    )
 
 
 def test_local_llm_foundry_dataset_builder_and_pyg_gnn_attack_path_scorer(tmp_path: Path) -> None:

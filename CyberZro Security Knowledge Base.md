@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -1243,6 +1243,7 @@ import ipaddress
 import json
 import os
 import re
+import stat
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1253,6 +1254,36 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 WEEKDAYS_UTC = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 SHELL_METACHAR_RE = re.compile(r"[;&|`$<>\\\n\r]")
+
+
+def _operator_scope_digest() -> str:
+    """Read an independent digest from a fixed, system-managed read-only file."""
+    if os.geteuid() == 0:
+        raise PermissionError("A workload gatekeeper must run without root identity")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    parent = os.open("/", flags | os.O_DIRECTORY)
+    try:
+        for component in ("etc", "cyberzro"):
+            child = os.open(component, flags | os.O_DIRECTORY, dir_fd=parent)
+            os.close(parent)
+            parent = child
+            directory = os.fstat(parent)
+            if directory.st_uid != 0 or directory.st_mode & 0o022:
+                raise PermissionError("Scope trust directory is not operator-controlled")
+        anchor = os.open("scope.sha256", flags | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            info = os.fstat(anchor)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                    or not os.fstatvfs(anchor).f_flag & os.ST_RDONLY):
+                raise PermissionError("Scope trust anchor is not on an operator-controlled read-only filesystem")
+            digest = os.read(anchor, 66)
+        finally:
+            os.close(anchor)
+    finally:
+        os.close(parent)
+    if not re.fullmatch(rb"[a-f0-9]{64}\n?", digest):
+        raise PermissionError("Invalid operator scope digest")
+    return digest[:64].decode("ascii")
 
 
 class ScopeGatekeeper:
@@ -1269,7 +1300,15 @@ class ScopeGatekeeper:
     def load_and_validate_scope(self) -> dict[str, Any]:
         if not self.scope_path.is_file():
             raise PermissionError(f"Scope file missing: {self.scope_path}")
-        scope = json.loads(self.scope_path.read_text(encoding="utf-8"))
+        expected = _operator_scope_digest()
+        policy_fd = os.open(self.scope_path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(policy_fd, "rb") as policy:
+            if not stat.S_ISREG(os.fstat(policy.fileno()).st_mode):
+                raise PermissionError("Invalid scope file type")
+            content = policy.read(1024 * 1024 + 1)
+        if len(content) > 1024 * 1024 or hashlib.sha256(content).hexdigest() != expected:
+            raise PermissionError("Workspace scope does not match the independent operator digest")
+        scope = json.loads(content.decode("utf-8"))
         self.validator.validate(scope)
         return scope
 

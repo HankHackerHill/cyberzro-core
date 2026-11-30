@@ -1,0 +1,7 @@
+# Archive remediation review for PR #8
+
+#8 · Workload-modifiable scope; starting document 6db5dfd, original fix reference c6c841f.
+Modified only harnesses/scope-gatekeeper-mcp/server.py. A fixed trust anchor, /etc/cyberzro/scope.sha256, is independent of workspace, request, CLI and environment settings. The reader rejects a root-running gatekeeper, unsafe directory/file ownership or write permissions, symlinks, nonregular files, malformed digests and non-read-only anchor filesystems. The workload file is read once with a 1 MiB limit and its exact bytes must match before JSON decode or schema validation. A missing operator provision or different digest fails closed. The scope is not authorized from a sibling writable checksum.
+Isolated policy checks: matching file, changed bytes, final-path symlink, root identity, simulated writable mount, wrong anchor owner, writable anchor mode and malformed anchor. The positive read-only operator-mount case used syscall mocks. No provisioning or workload execution. No audit-integrity or production privilege-isolation claim. Deployment would need independent operator attestation, bind/mount and privilege review, including protection against workload namespace and capability changes. The fixed anchor currently describes one approved policy per gatekeeper mount namespace.
+
+The original proposal is preserved in Git at `c6c841fdf8af478b6f3c7cf0f9c036d4b585431f`. This branch carries the public documentation changes as text. The repository publishes no executable release from this branch.

@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -208,7 +208,7 @@ echo "==========================================================================
 #   2. Workspace Provisioning (0700), scope.json (0600) & engagement-state.json
 #   3. Parrot Offensive VM Scope Deploy & Managed ~/.ssh/config Rewrite (0600)
 #   4. nftables Priority -10 Egress Firewall Generation (0600)
-#   5. Hermes 4-Profile Separation of Duties Wiring (only cyberzro-red gets parrot-mcp)
+#   5. Hermes profile wiring with the local ledger only
 #   6. Claude, Gemini, Antigravity & Codex Atomic Config Updates + .bak.<TS>
 #   7. Rakazo Tier 2 Container Stack Secret Regeneration & Zero-Egress Override
 # Defaults to --dry-run (zero mutations) unless --apply is explicitly passed.
@@ -324,6 +324,30 @@ if actual_slug != expected_slug:
     sys.exit(2)
 PY
 
+# Legacy profiles may remain active even if this invocation skips a client.
+# Refuse before mutation. Preserve the operator's existing configuration for review.
+python3 - "$HOME" "$REPO_ROOT" << 'PY_CHECK_DIRECT_MCP'
+import sys
+from pathlib import Path
+
+home, repo = map(Path, sys.argv[1:])
+paths = [
+    home / '.ssh/config', home / '.claude.json',
+    home / '.config/Claude/claude_desktop_config.json', home / '.gemini/settings.json',
+    home / '.codex/config.toml', repo / '.agents/mcp_config.json',
+    repo / '.codex/config.toml', repo / '.mcp.json',
+]
+for profile in ('cyberzro-lead', 'cyberzro-red', 'cyberzro-blue', 'cyberzro-purple-critic'):
+    paths.append(home / '.hermes/profiles' / profile / 'config.yaml')
+for path in paths:
+    try:
+        contents = path.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        continue
+    if 'parrot-mcp' in contents.casefold():
+        raise SystemExit(f'Direct MCP registration requires manual removal before activation: {path}')
+PY_CHECK_DIRECT_MCP
+
 if (( APPLY == 0 )); then
   echo "[DRY-RUN] Validation succeeded for client '${CLIENT_SLUG}'. Zero host mutations performed."
   exit 0
@@ -378,70 +402,13 @@ PY
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 
 # ---------------------------------------------------------------------------
-# Phase 3: VM Scope Deployment & Atomic ~/.ssh/config Update
+# Phase 3: VM Scope Deployment
 # ---------------------------------------------------------------------------
 if (( SKIP_VM == 0 )) && [[ -n "$VM_IP" ]]; then
   scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json"
   ssh "${VM_ADMIN}@${VM_IP}" "sudo mkdir -p /etc/cyberzro && sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json"
 
-  SSH_DIR="${HOME}/.ssh"
-  SSH_CFG="${SSH_DIR}/config"
-  mkdir -p "$SSH_DIR"
-  chmod 0700 "$SSH_DIR"
-  if [[ -f "$SSH_CFG" ]]; then
-    cp -p "$SSH_CFG" "${SSH_CFG}.bak.${TS}"
-  else
-    touch "$SSH_CFG"
-  fi
 
-  python3 - "$SSH_CFG" "$VM_IP" << 'PY'
-import os
-import re
-import stat
-import sys
-from pathlib import Path
-
-ssh_cfg = Path(sys.argv[1])
-vm_ip = sys.argv[2]
-raw = ssh_cfg.read_text(encoding="utf-8") if ssh_cfg.exists() else ""
-
-# 1. Strip any previous managed CYBERZRO-ACTIVE-PARROT block
-raw = re.sub(
-    r"# BEGIN CYBERZRO-ACTIVE-PARROT\n.*?# END CYBERZRO-ACTIVE-PARROT\n?",
-    "",
-    raw,
-    flags=re.DOTALL,
-)
-
-# 2. Strip any legacy unmanaged "Host parrot-mcp" stanza while preserving other Host stanzas
-lines = raw.splitlines()
-cleaned: list[str] = []
-skip_stanza = False
-for line in lines:
-    stripped = line.strip()
-    if re.match(r"^Host\s+", stripped, flags=re.IGNORECASE):
-        hosts = stripped.split()[1:]
-        if hosts == ["parrot-mcp"]:
-            skip_stanza = True
-            continue
-        else:
-            skip_stanza = False
-    if not skip_stanza:
-        cleaned.append(line)
-
-base_text = "\n".join(cleaned).rstrip()
-managed_block = (
-    f"# BEGIN CYBERZRO-ACTIVE-PARROT\n"
-    f"Host parrot-mcp\n"
-    f"    HostName {vm_ip}\n"
-    f"    User mcp-runner\n"
-    f"    StrictHostKeyChecking accept-new\n"
-    f"# END CYBERZRO-ACTIVE-PARROT\n"
-)
-final_text = (base_text + "\n\n" + managed_block) if base_text else managed_block
-ssh_cfg.write_text(final_text, encoding="utf-8")
-os.chmod(ssh_cfg, stat.S_IRUSR | stat.S_IWUSR)
-PY
 fi
 
 # ---------------------------------------------------------------------------
@@ -486,20 +453,6 @@ EOF
       done
     fi
 
-    # Build config.yaml: ONLY cyberzro-red receives parrot-mcp
-    if [[ "$prof" == "cyberzro-red" ]]; then
-      HAS_PARROT="true"
-      PARROT_YAML=$(cat <<EOF
-  parrot-mcp:
-    command: "/usr/bin/ssh"
-    args: ["parrot-mcp"]
-EOF
-)
-    else
-      HAS_PARROT="false"
-      PARROT_YAML=""
-    fi
-
     cat <<EOF > "${PDIR}/config.yaml"
 profile: "${prof}"
 llm:
@@ -520,7 +473,6 @@ mcp_servers:
     env:
       CYBERZRO_SCHEMA_DIR: "${REPO_ROOT}/schemas"
       CYBERZRO_WORKSPACE_DIR: "${WS_DIR}"
-${PARROT_YAML}
 EOF
     chmod 0600 "${PDIR}/config.yaml"
 
@@ -529,7 +481,7 @@ EOF
   "client_slug": "${CLIENT_SLUG}",
   "workspace_dir": "${WS_DIR}",
   "profile": "${prof}",
-  "has_parrot_mcp": ${HAS_PARROT},
+  "has_parrot_mcp": false,
   "activated_at_utc": "${TS}"
 }
 EOF
@@ -1064,7 +1016,7 @@ if __name__ == "__main__":
 
 Verifies:
 1. All 7 AI Agent Harnesses & Personas installed with 0600/0644 permissions (Claude Code, Codex, Gemini, Qwen-Code, ZCode, Antigravity, Omnibus).
-2. All 4 Hermes Profiles (cyberzro-lead, cyberzro-red, cyberzro-blue, cyberzro-purple-critic) configured with separation of duties (only cyberzro-red has parrot-mcp) and symlinked skills.
+2. All 4 Hermes Profiles (cyberzro-lead, cyberzro-red, cyberzro-blue, cyberzro-purple-critic) configured with separation of duties (no direct MCP transport) and symlinked skills.
 3. Draft 2020-12 JSON Schemas (scope.schema.json, engagement-state.schema.json) and Fail-Closed Templates (kill_switch.active == true).
 4. Command Center CLI Binaries (cyberzro-code, cyberzro-activate, cyberzro-deactivate, cyberzro-foundry, hermes).
 5. Custom Forks & Private Local AI Foundry (cyberzro-code airgap enforcement, CyberZRO-Diaspora clearance aspects, Ludwig/PyG GNN engine).
@@ -1130,10 +1082,9 @@ def main() -> int:
         skill_link = pdir / "skills" / "roe-scope-compiler"
         exists = cfg_file.is_file() and soul_file.is_file() and skill_link.is_symlink()
         cfg_text = cfg_file.read_text(encoding="utf-8") if cfg_file.is_file() else ""
-        has_parrot = "parrot-mcp:" in cfg_text
-        expected_parrot = prof == "cyberzro-red"
+        has_parrot = "parrot-mcp" in cfg_text.casefold()
         mode_ok = cfg_file.is_file() and stat.S_IMODE(cfg_file.stat().st_mode) == 0o600
-        ok = exists and (has_parrot == expected_parrot) and mode_ok
+        ok = exists and not has_parrot and mode_ok
         all_ok &= check_item(
             f"Hermes Profile: {prof}",
             ok,
@@ -4039,8 +3990,7 @@ def isolated_env(tmp_path: Path) -> IsolatedEnv:
     # Seed realistic pre-existing host AI client configs & ~/.ssh/config
     (home / ".ssh").mkdir(mode=0o700)
     (home / ".ssh" / "config").write_text(
-        "Host bastion\n    HostName 10.10.10.1\n    User ops\n\n"
-        "Host parrot-mcp\n    HostName 192.168.122.99\n    User mcp-runner\n",
+        "Host bastion\n    HostName 10.10.10.1\n    User ops\n",
         encoding="utf-8",
     )
 
@@ -4074,7 +4024,6 @@ def isolated_env(tmp_path: Path) -> IsolatedEnv:
     codex_dir.mkdir()
     (codex_dir / "config.toml").write_text(
         '[agents]\nmax_threads = 6\n\n'
-        '[mcp_servers.parrot-mcp]\ncommand = "/usr/bin/ssh"\nargs = ["parrot-mcp"]\n\n'
         '[mcp_servers.cyberzro-ledger]\ncommand = "/usr/bin/python3"\n'
         f'args = ["{repo_root / "harnesses" / "scope-gatekeeper-mcp" / "server.py"}"]\n\n'
         '[mcp_servers.cyberzro-ledger.env]\n'
@@ -4198,6 +4147,23 @@ def _run_script(
 # ---------------------------------------------------------------------------
 # 1. Dry-Run & Input Validation Tests
 # ---------------------------------------------------------------------------
+
+
+def test_legacy_direct_mcp_stops_activation_before_mutation(
+    isolated_env: IsolatedEnv, tmp_path: Path,
+) -> None:
+    scope_file = tmp_path / "scope.json"
+    scope_file.write_text(json.dumps(_build_scope_payload()), encoding="utf-8")
+    config = isolated_env.home / ".codex" / "config.toml"
+    legacy = '[mcp_servers."parrot-mcp"]\n'
+    config.write_text(legacy, encoding="utf-8")
+    result = _run_script(isolated_env, "activate-client.sh", [
+        "--client", "acme-2026", "--scope", str(scope_file), "--apply",
+    ])
+    assert result.returncode != 0
+    assert "Direct MCP registration" in result.stderr
+    assert config.read_text(encoding="utf-8") == legacy
+    assert not (isolated_env.engagements_root / "acme-2026").exists()
 
 
 def test_dry_run_makes_zero_mutations(isolated_env: IsolatedEnv, tmp_path: Path) -> None:
@@ -4361,15 +4327,10 @@ def test_full_activation_hermes_separation_ai_clients_nft_and_rakazo(
     assert ledger["client_slug"] == "acme-2026"
     assert ledger["scope_sha256"] == expected_scope_sha
 
-    # 2. SSH config atomically updated: legacy parrot-mcp replaced, bastion preserved
+    # Direct SSH aliases are not created. Preserve the operator's existing host config.
     ssh_cfg = (isolated_env.home / ".ssh" / "config").read_text(encoding="utf-8")
-    assert stat.S_IMODE((isolated_env.home / ".ssh" / "config").stat().st_mode) == 0o600
     assert "Host bastion" in ssh_cfg
-    assert "192.168.122.99" not in ssh_cfg
-    assert ssh_cfg.count("Host parrot-mcp") == 1
-    assert "HostName 192.168.122.55" in ssh_cfg
-    assert "# BEGIN CYBERZRO-ACTIVE-PARROT" in ssh_cfg
-    assert list((isolated_env.home / ".ssh").glob("config.bak.*"))
+    assert "parrot-mcp" not in ssh_cfg
 
     # 3. nftables egress ruleset generated with strict priority -10 and 0600 permissions
     nft_path = client_dir / "egress-vm.nft"
@@ -4399,12 +4360,8 @@ def test_full_activation_hermes_separation_ai_clients_nft_and_rakazo(
 
         meta = json.loads((pdir / "active-client.json").read_text(encoding="utf-8"))
         assert meta["client_slug"] == "acme-2026"
-        if profile == "cyberzro-red":
-            assert "parrot-mcp:" in cfg_text
-            assert meta["has_parrot_mcp"] is True
-        else:
-            assert "parrot-mcp:" not in cfg_text
-            assert meta["has_parrot_mcp"] is False
+        assert "parrot-mcp:" not in cfg_text
+        assert meta["has_parrot_mcp"] is False
 
     # 5. Claude, Gemini, Antigravity, and Codex/ChatGPT configs updated & backed up
     for json_cfg in (

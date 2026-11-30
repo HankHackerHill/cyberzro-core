@@ -10,8 +10,8 @@
 | # | File Path | Language | Lines | Bytes | Description |
 |---|---|---|---:|---:|---|
 | 1 | `install-cyberzro-claude-codex.sh` | `bash` | 145 | 5269 | 1-Shot Installer for Claude Code, Codex, Gemini, Qwen, ZCode & Hermes |
-| 2 | `scripts/activate-client.sh` | `bash` | 429 | 14199 | Phases 1-7 Client Activation Lifecycle Engine (--dry-run default) |
-| 3 | `scripts/deactivate-client.sh` | `bash` | 256 | 8961 | Client Closeout, SHA-256 Audit Chain Verification, Archive, Teardown & Reset |
+| 2 | `scripts/activate-client.sh` | `bash` | 429 | 14288 | Phases 1-7 Client Activation Lifecycle Engine (--dry-run default) |
+| 3 | `scripts/deactivate-client.sh` | `bash` | 256 | 9050 | Client Closeout, SHA-256 Audit Chain Verification, Archive, Teardown & Reset |
 | 4 | `scripts/generate_egress_nft.py` | `python` | 150 | 5225 | Priority -10 nftables Egress Firewall Ruleset Generator |
 | 5 | `scripts/cyberzro-doctor.py` | `python` | 161 | 7532 | 6-Stage Operational Capacity & Readiness Audit + 15-Test Pytest Runner |
 | 6 | `harnesses/scope-gatekeeper-mcp/server.py` | `python` | 424 | 16703 | Draft 2020-12 ScopeGatekeeper MCP Server & SHA-256 Hash-Chained Audit Ledger |
@@ -34,7 +34,7 @@
 | 23 | `CYBERZRO_COMMAND_CENTER_DIST/08_AUTOMATED_REPO_CLONER_AND_INSTALLER/clone-all-repos.sh` | `bash` | 111 | 3674 | Parallel Sectioned Repository Cloner Across 8 Operational Divisions |
 | 24 | `CYBERZRO_COMMAND_CENTER_DIST/08_AUTOMATED_REPO_CLONER_AND_INSTALLER/deploy-to-all-harnesses.sh` | `bash` | 76 | 3263 | Cross-Harness Atomic Deployment Script with .bak.<UTC> Backups |
 | 25 | `CYBERZRO_COMMAND_CENTER_DIST/08_AUTOMATED_REPO_CLONER_AND_INSTALLER/repos-manifest.json` | `json` | 1014 | 30342 | 248-Repository Sectioned Manifest Across 8 Divisions |
-| 26 | `tests/test_client_lifecycle.py` | `python` | 852 | 30974 | 7 Isolated End-to-End Lifecycle Pytest Tests |
+| 26 | `tests/test_client_lifecycle.py` | `python` | 869 | 31872 | 7 Isolated End-to-End Lifecycle Pytest Tests |
 | 27 | `tests/test_mcpwn_scope_proxy.py` | `python` | 169 | 6344 | 4 Adversarial Scope Gatekeeper & Tamper Pytest Tests |
 | 28 | `tests/test_custom_forks_and_foundry.py` | `python` | 106 | 3998 | 4 Custom Fork & Local AI Foundry Pytest Tests |
 | 29 | `AGENTS.md` | `markdown` | 518 | 57853 | Multi-Agent Swarm & Cyber Command Center Architecture (AGENTS.md / CLAUDE.md) |
@@ -382,7 +382,7 @@ TS="$(date -u +%Y%m%dT%H%M%SZ)"
 # ---------------------------------------------------------------------------
 if (( SKIP_VM == 0 )) && [[ -n "$VM_IP" ]]; then
   scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json"
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mkdir -p /etc/cyberzro && sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json"
+  ssh "${VM_ADMIN}@${VM_IP}" "mcp_runner_group=\$(id -gn mcp-runner) && sudo mkdir -p /etc/cyberzro && sudo chown root:\${mcp_runner_group} /tmp/scope.json && sudo chmod 0640 /tmp/scope.json && sudo mv /tmp/scope.json /etc/cyberzro/scope.json"
 
   SSH_DIR="${HOME}/.ssh"
   SSH_CFG="${SSH_DIR}/config"
@@ -776,7 +776,7 @@ PY
 
 if [[ -n "$VM_IP" ]]; then
   scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json" || true
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json" || true
+  ssh "${VM_ADMIN}@${VM_IP}" "mcp_runner_group=\$(id -gn mcp-runner) && sudo chown root:\${mcp_runner_group} /tmp/scope.json && sudo chmod 0640 /tmp/scope.json && sudo mv /tmp/scope.json /etc/cyberzro/scope.json" || true
 fi
 
 # ---------------------------------------------------------------------------
@@ -4349,6 +4349,16 @@ def test_full_activation_hermes_separation_ai_clients_nft_and_rakazo(
     assert stat.S_IMODE(client_dir.stat().st_mode) == 0o700
     assert stat.S_IMODE(ws_dir.stat().st_mode) == 0o700
     assert stat.S_IMODE((ws_dir / "scope.json").stat().st_mode) == 0o600
+    vm_trace = isolated_env.trace_log.read_text(encoding="utf-8")
+    assert f"scp -q {ws_dir}/scope.json parrotadmin@192.168.122.55:/tmp/scope.json" in vm_trace
+    assert (
+        "ssh parrotadmin@192.168.122.55 mcp_runner_group=$(id -gn mcp-runner) "
+        "&& sudo mkdir -p /etc/cyberzro "
+        "&& sudo chown root:${mcp_runner_group} /tmp/scope.json "
+        "&& sudo chmod 0640 /tmp/scope.json "
+        "&& sudo mv /tmp/scope.json /etc/cyberzro/scope.json"
+    ) in vm_trace
+    assert "chmod 0644 /etc/cyberzro/scope.json" not in vm_trace
 
     state_schema = json.loads(
         (isolated_env.repo_root / "schemas" / "engagement-state.schema.json").read_text(
@@ -4623,6 +4633,13 @@ def test_deactivation_trips_kill_switch_verifies_audit_archives_tears_down_and_p
     # 3. Rakazo docker compose down -v invoked
     trace = isolated_env.trace_log.read_text(encoding="utf-8")
     assert "docker compose -f docker-compose.images.yml -f docker-compose.override.yml down -v" in trace
+    assert (
+        "ssh parrotadmin@192.168.122.55 mcp_runner_group=$(id -gn mcp-runner) "
+        "&& sudo chown root:${mcp_runner_group} /tmp/scope.json "
+        "&& sudo chmod 0640 /tmp/scope.json "
+        "&& sudo mv /tmp/scope.json /etc/cyberzro/scope.json"
+    ) in trace
+    assert "chmod 0644 /etc/cyberzro/scope.json" not in trace
 
     # 4. All 4 Hermes profiles reset to fail-closed templates AND residual credentials purged
     safe_ws = str(isolated_env.repo_root / "templates")

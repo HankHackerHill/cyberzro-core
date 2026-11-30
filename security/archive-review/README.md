@@ -18,7 +18,7 @@ Daybreak reported 9 high and 6 medium findings against the original tar at outer
 
 | Original PR | Finding | Change in this revision |
 | --- | --- | --- |
-| #1 | Installer provenance | The public installer example exits immediately. The old push and install guide is retired. |
+| #1 | Installer provenance | The public installer, auxiliary repository synchronization and cross-harness deployment examples all exit immediately. The old push and install guide is retired. |
 | #2 | Shared unauthenticated bus | Each cell has dedicated internal networks and state services. |
 | #3 | Remote kill-scope substitution | The combined shutdown example refuses to replace remote scope based only on an operator-supplied hostname. An independent engagement-to-VM binding is required. |
 | #4 | Audit corruption can block shutdown | The legacy example escalates. The [operator control](../controls/README.md) looks up the bound local VM and requests suspension independently of workload logs before inspecting interfaces. |
@@ -29,7 +29,7 @@ Daybreak reported 9 high and 6 medium findings against the original tar at outer
 | #9 | Direct MCP bypass | Public live activation and the public service entry point are disabled. Historical client registrations require separate removal on installed hosts. |
 | #10 | Local disclosure of engagement scope | Live activation and remote shutdown transfer are disabled in the combined example. The standalone PR contains a separately reviewable protected file-transfer fix. |
 | #11 | Untrusted training input | Direct audit-to-training export is disabled. Previously derived datasets need separate review. |
-| #12 | Forged scorecards | The example uses a separately provisioned HMAC key, an authorized key ID and a caller-maintained replay record. |
+| #12 | Forged scorecards | The example authenticates the signed card against an independently selected engagement and scope. A separate redemption operation uses a unique insert in an existing operator-controlled SQLite database to accept the card once across concurrent local consumers. |
 | #13 | Gatekeeper resource exhaustion | The public stdio entry point exits before reading input. |
 | #14 | False audit authenticity | The [offline verifier](../controls/verify_audit.py) checks exact evidence bytes and count against an independent collector’s signed final checkpoint. The operator supplies the pinned public key, case, stream and current final nonce separately. |
 | No original PR | Mutable container image tags | All twelve Compose image declarations require an explicitly supplied SHA-256 digest. There is no default digest. |

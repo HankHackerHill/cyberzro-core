@@ -23,10 +23,15 @@ def function(module, name):
     return next(node for node in module.body if isinstance(node, ast.FunctionDef) and node.name == name)
 
 class PublicSecurityExamples(unittest.TestCase):
-    def test_retired_installer(self):
-        script = example("install-cyberzro-claude-codex.sh")
-        self.assertIn("exit 78", script)
-        self.assertEqual(len([line for line in script.splitlines() if line and not line.startswith("#")]), 2)
+    def test_all_three_distribution_entry_points_only_print_a_notice_and_exit(self):
+        dist = "CYBERZRO_COMMAND_CENTER_DIST/08_AUTOMATED_REPO_CLONER_AND_INSTALLER/"
+        for path in ("install-cyberzro-claude-codex.sh", dist + "clone-all-repos.sh",
+                     dist + "deploy-to-all-harnesses.sh"):
+            with self.subTest(path=path):
+                lines = [line for line in example(path).splitlines() if line and not line.startswith("#")]
+                self.assertEqual(len(lines), 2)
+                self.assertRegex(lines[0], r"^printf '%s\\n' '[A-Za-z .-]+' >&2$")
+                self.assertEqual(lines[1], "exit 78")
 
     def test_reviewed_image_digests_and_cell_isolation(self):
         manifest = example("infra/cyberzro-diaspora/docker-compose.warroom.yml")

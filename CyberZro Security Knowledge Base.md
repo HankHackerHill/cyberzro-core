@@ -1063,8 +1063,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
-from collections.abc import Mapping, Set
+import sqlite3
+from collections.abc import Mapping
+from contextlib import closing
+from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -1150,36 +1154,64 @@ def verify_purple_scorecard_card(
     card: Mapping[str, Any],
     *,
     authorized_purple_keys: Mapping[str, bytes],
-    consumed_card_ids: Set[str],
+    expected_engagement_id: str,
+    expected_scope_sha256: str,
 ) -> bool:
-    """Verify Purple signer authorization, card integrity, and replay state."""
-    if (
-        card.get("card_type") != _PURPLE_CARD_TYPE
-        or card.get("signer_role") != _PURPLE_SIGNER_ROLE
-        or card.get("signature_algorithm") != _PURPLE_SIGNATURE_ALGORITHM
-    ):
+    """Authenticate a card for an independently selected case and scope. Read-only."""
+    if (not isinstance(expected_engagement_id, str) or not expected_engagement_id
+            or not isinstance(expected_scope_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_scope_sha256)):
+        return False
+    if (card.get("engagement_id") != expected_engagement_id
+            or card.get("scope_sha256") != expected_scope_sha256
+            or card.get("card_type") != _PURPLE_CARD_TYPE
+            or card.get("signer_role") != _PURPLE_SIGNER_ROLE
+            or card.get("signature_algorithm") != _PURPLE_SIGNATURE_ALGORITHM):
         return False
 
     card_id = card.get("card_id")
     signer_key_id = card.get("signer_key_id")
     signature = card.get("card_signature_sha256")
-    if (
-        not isinstance(card_id, str)
-        or not card_id
-        or card_id in consumed_card_ids
-        or not isinstance(signer_key_id, str)
-        or not isinstance(signature, str)
-    ):
+    if (not isinstance(card_id, str) or not re.fullmatch(r"[0-9a-f]{32}", card_id)
+            or not isinstance(signer_key_id, str) or not signer_key_id
+            or not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature)):
         return False
-
     signing_key = authorized_purple_keys.get(signer_key_id)
     if not isinstance(signing_key, bytes) or len(signing_key) < _MIN_SIGNING_KEY_BYTES:
         return False
-
     unsigned_card = dict(card)
     del unsigned_card["card_signature_sha256"]
-    expected_signature = _sign_purple_scorecard(unsigned_card, signing_key)
+    try:
+        expected_signature = _sign_purple_scorecard(unsigned_card, signing_key)
+    except (TypeError, ValueError, RecursionError):
+        return False
     return hmac.compare_digest(signature, expected_signature)
+
+
+def redeem_purple_scorecard_card(
+    card: Mapping[str, Any],
+    *,
+    authorized_purple_keys: Mapping[str, bytes],
+    expected_engagement_id: str,
+    expected_scope_sha256: str,
+    trusted_replay_db: Path,
+) -> bool:
+    """Commit one acceptance to the operator's existing SQLite file. Storage errors propagate."""
+    record = dict(card)
+    if not verify_purple_scorecard_card(
+        record, authorized_purple_keys=authorized_purple_keys,
+        expected_engagement_id=expected_engagement_id, expected_scope_sha256=expected_scope_sha256,
+    ):
+        return False
+    # mode=rw requires a pre-provisioned file. The UNIQUE insert serializes concurrent consumers.
+    uri = trusted_replay_db.as_uri() + "?mode=rw"
+    with closing(sqlite3.connect(uri, uri=True)) as connection, connection:
+        cursor = connection.execute(
+            "INSERT INTO redeemed_purple_cards (card_id, engagement_id, scope_sha256) VALUES (?, ?, ?) "
+            "ON CONFLICT(card_id) DO NOTHING",
+            (record["card_id"], expected_engagement_id, expected_scope_sha256),
+        )
+        return cursor.rowcount == 1
 
 
 def _sign_purple_scorecard(payload: Mapping[str, Any], signing_key: bytes) -> str:
@@ -1187,6 +1219,18 @@ def _sign_purple_scorecard(payload: Mapping[str, Any], signing_key: bytes) -> st
     message = _PURPLE_SIGNATURE_DOMAIN + canonical.encode("utf-8")
     return hmac.new(signing_key, message, hashlib.sha256).hexdigest()
 ```
+
+Read-only verification may be repeated. To accept a card once, all consumers must use the same operator-controlled local SQLite file on a filesystem that supports SQLite locking. Obtain the expected engagement, scope digest and authorized Purple keys from the trusted case record. Provision this table once, keep the directory private to the operator, and preserve the database across restarts and recovery.
+
+```sql
+CREATE TABLE redeemed_purple_cards (
+    card_id TEXT PRIMARY KEY NOT NULL,
+    engagement_id TEXT NOT NULL,
+    scope_sha256 TEXT NOT NULL
+);
+```
+
+Redemption returns true only after its insert commits. A duplicate returns false. A missing store, missing schema or storage error leaves acceptance unconfirmed. If multiple machines accept cards, use a single acceptance service for this database. Independently restored or copied databases cannot enforce global one-time use.
 
 ---
 
@@ -1960,6 +2004,7 @@ _S.loader.exec_module(_M)
 ClearanceAspect = _M.ClearanceAspect
 build_purple_scorecard_card = _M.build_purple_scorecard_card
 verify_purple_scorecard_card = _M.verify_purple_scorecard_card
+redeem_purple_scorecard_card = _M.redeem_purple_scorecard_card
 ```
 
 ---
@@ -1982,209 +2027,29 @@ score_bloodhound_attack_path_gnn = _M.score_bloodhound_attack_path_gnn
 ---
 
 ## 23. `CYBERZRO_COMMAND_CENTER_DIST/08_AUTOMATED_REPO_CLONER_AND_INSTALLER/clone-all-repos.sh`
-**Purpose:** Parallel Sectioned Repository Cloner Across 8 Operational Divisions
+**Purpose:** Retired auxiliary repository synchronization example
 
 ```bash
 #!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Command Center — Parallel Sectioned Repository Cloner (v5.0)
-# Downloads all curated repositories organized by operational division (01..08).
-# Defaults to --dry-run (zero network/disk writes) unless --apply is passed.
-# ==============================================================================
-set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MANIFEST="${SCRIPT_DIR}/repos-manifest.json"
-DEST_ROOT="${HOME}/cyberzro-arsenal"
-DIVISION_FILTER="all"
-JOBS=6
-DEPTH=1
-APPLY=0
-
-usage() {
-  cat <<EOF
-Usage: $(basename "$0") [OPTIONS]
-
-Options:
-  --dest DIR          Destination root directory (default: ~/cyberzro-arsenal)
-  --division NAME     Clone only a specific division (e.g. 01_tier1_hermes_and_meta_harnesses) or 'all'
-  --jobs N            Parallel git clone jobs (default: 6)
-  --full-history      Clone full git history instead of --depth 1
-  --dry-run           Preview repositories to clone without touching disk (default)
-  --apply             Execute git clone / git pull across selected divisions
-EOF
-}
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --dest) DEST_ROOT="$2"; shift 2 ;;
-    --division) DIVISION_FILTER="$2"; shift 2 ;;
-    --jobs) JOBS="$2"; shift 2 ;;
-    --full-history) DEPTH=0; shift ;;
-    --dry-run) APPLY=0; shift ;;
-    --apply) APPLY=1; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "Unknown argument: $1" >&2; usage; exit 1 ;;
-  esac
-done
-
-python3 - "$MANIFEST" "$DEST_ROOT" "$DIVISION_FILTER" "$JOBS" "$DEPTH" "$APPLY" << 'PY'
-import concurrent.futures
-import json
-import subprocess
-import sys
-from pathlib import Path
-
-manifest_path, dest_root, div_filter, jobs, depth, apply_flag = (
-    Path(sys.argv[1]),
-    Path(sys.argv[2]),
-    sys.argv[3],
-    int(sys.argv[4]),
-    int(sys.argv[5]),
-    int(sys.argv[6]),
-)
-
-data = json.loads(manifest_path.read_text(encoding="utf-8"))
-tasks = []
-for div, repos in data["divisions"].items():
-    if div_filter != "all" and div_filter not in div:
-        continue
-    for item in repos:
-        slug = item["slug"]
-        url = item["url"]
-        repo_name = slug.replace("/", "__")
-        target_dir = dest_root / div / repo_name
-        tasks.append((div, slug, url, target_dir))
-
-if not tasks:
-    print(f"No repositories matched division filter: {div_filter}", file=sys.stderr)
-    sys.exit(1)
-
-if not apply_flag:
-    print(f"[DRY-RUN] Would clone/sync {len(tasks)} repositories into {dest_root}:")
-    for div, slug, url, target_dir in tasks:
-        print(f"  [{div}] {slug} -> {target_dir}")
-    print("\nPass --apply to execute parallel clone.")
-    sys.exit(0)
-
-dest_root.mkdir(parents=True, exist_ok=True)
-
-def sync_repo(task):
-    div, slug, url, target_dir = task
-    target_dir.parent.mkdir(parents=True, exist_ok=True)
-    if (target_dir / ".git").exists():
-        cmd = ["git", "-C", str(target_dir), "pull", "--ff-only"]
-    else:
-        cmd = ["git", "clone"]
-        if depth > 0:
-            cmd += ["--depth", str(depth)]
-        cmd += [url, str(target_dir)]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    return (slug, res.returncode == 0, res.stderr.strip() or res.stdout.strip())
-
-ok = 0
-failed = 0
-with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-    for slug, success, msg in pool.map(sync_repo, tasks):
-        if success:
-            ok += 1
-            print(f"[OK]   {slug}")
-        else:
-            failed += 1
-            print(f"[FAIL] {slug}: {msg}", file=sys.stderr)
-
-print(f"\nCompleted: {ok} succeeded, {failed} failed.")
-sys.exit(0 if failed == 0 else 1)
-PY
+printf '%s\n' 'Repository synchronization is retired. Consult the public repository security review.' >&2
+exit 78
 ```
 
 ---
 
 ## 24. `CYBERZRO_COMMAND_CENTER_DIST/08_AUTOMATED_REPO_CLONER_AND_INSTALLER/deploy-to-all-harnesses.sh`
-**Purpose:** Cross-Harness Atomic Deployment Script with .bak.<UTC> Backups
+**Purpose:** Retired auxiliary cross-harness deployment example
 
 ```bash
 #!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Command Center — Universal Cross-Harness Installer (v5.0)
-# Atomically deploys instructions, SOUL.md profiles, MCP templates, and lifecycle
-# test suites to Claude Code, Codex, OpenCodex, Gemini, Qwen-Code, ZCode, & Hermes.
-# Defaults to --dry-run (zero mutations) unless --apply is passed.
-# ==============================================================================
-set -euo pipefail
-
-DIST_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET_HOME="${HOME}"
-TARGET_CORE="${CYBERZRO_REPO_ROOT:-${HOME}/cyberzro-core}"
-APPLY=0
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --home) TARGET_HOME="$2"; shift 2 ;;
-    --repo-root) TARGET_CORE="$2"; shift 2 ;;
-    --dry-run) APPLY=0; shift ;;
-    --apply) APPLY=1; shift ;;
-    *) echo "Usage: $0 [--home DIR] [--repo-root DIR] [--dry-run|--apply]" >&2; exit 1 ;;
-  esac
-done
-
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-
-install_file() {
-  local src="$1"
-  local dst="$2"
-  local mode="${3:-0600}"
-  if [[ "$APPLY" -eq 0 ]]; then
-    echo "[DRY-RUN] install (${mode}) ${src} -> ${dst}"
-    return 0
-  fi
-  mkdir -p "$(dirname "$dst")"
-  if [[ -f "$dst" ]]; then
-    cp -p "$dst" "${dst}.bak.${TS}"
-  fi
-  cp "$src" "$dst"
-  chmod "$mode" "$dst"
-  echo "[APPLIED] (${mode}) ${dst}"
-}
-
-echo "=== CyberZRO v5.0 Cross-Harness Deployment ==="
-# 0. Master Omnibus
-install_file "${DIST_ROOT}/00_MASTER_OMNIBUS/CYBERZRO_OMNIBUS_BIBLE.md" "${TARGET_CORE}/CYBERZRO_OMNIBUS_BIBLE.md" 0644
-
-# 1. Claude Code & Custom cyberzro-code Fork
-install_file "${DIST_ROOT}/01_CLAUDE_CODE_AND_FORK/CLAUDE.md" "${TARGET_HOME}/.claude/CLAUDE.md" 0600
-install_file "${DIST_ROOT}/01_CLAUDE_CODE_AND_FORK/CLAUDE.md" "${TARGET_CORE}/CLAUDE.md" 0644
-
-# 2. OpenAI Codex & OpenCodex
-install_file "${DIST_ROOT}/02_OPENAI_CODEX_AND_OPENCODEX/AGENTS.md" "${TARGET_HOME}/.codex/AGENTS.md" 0600
-install_file "${DIST_ROOT}/02_OPENAI_CODEX_AND_OPENCODEX/AGENTS.md" "${TARGET_CORE}/AGENTS.md" 0644
-
-# 3. Gemini, Antigravity, Qwen-Code & ZCode
-install_file "${DIST_ROOT}/03_GEMINI_ANTIGRAVITY_QWEN_ZCODE/GEMINI.md" "${TARGET_HOME}/.gemini/GEMINI.md" 0600
-install_file "${DIST_ROOT}/03_GEMINI_ANTIGRAVITY_QWEN_ZCODE/QWEN.md" "${TARGET_HOME}/.qwen/QWEN.md" 0600
-install_file "${DIST_ROOT}/03_GEMINI_ANTIGRAVITY_QWEN_ZCODE/ZCODE.md" "${TARGET_HOME}/.zcode/ZCODE.md" 0600
-
-# 4. Hermes 4-Profile Autonomous Swarm
-for prof in cyberzro-lead cyberzro-red cyberzro-blue cyberzro-purple-critic; do
-  install_file "${DIST_ROOT}/04_HERMES_4_PROFILE_SWARM/profiles/${prof}/SOUL.md" "${TARGET_HOME}/.hermes/profiles/${prof}/SOUL.md" 0600
-done
-
-# 5. Operational Framework v5.0
-install_file "${DIST_ROOT}/05_OPERATIONAL_FRAMEWORKS_AND_PLAYBOOKS/Red_Blue_Purple_Team_Framework.txt" "${TARGET_CORE}/Red_Blue_Purple_Team_Framework.txt" 0644
-
-# 6. Isolated Client Lifecycle Pytest Suite
-install_file "${DIST_ROOT}/06_CLIENT_LIFECYCLE_TESTS_AND_HARNESS/tests/test_client_lifecycle.py" "${TARGET_CORE}/tests/test_client_lifecycle.py" 0755
-
-if [[ "$APPLY" -eq 0 ]]; then
-  echo "=== [DRY-RUN COMPLETE] Zero files mutated. Pass --apply to execute. ==="
-else
-  echo "=== [DEPLOYMENT COMPLETE] All harnesses synchronized with timestamped backups (.bak.${TS}). ==="
-fi
+printf '%s\n' 'Cross-harness deployment is retired. Consult the public repository security review.' >&2
+exit 78
 ```
 
 ---
 
 ## 25. `CYBERZRO_COMMAND_CENTER_DIST/08_AUTOMATED_REPO_CLONER_AND_INSTALLER/repos-manifest.json`
+This is the archived inventory for the retired synchronization and deployment examples.
 **Purpose:** 248-Repository Sectioned Manifest Across 8 Divisions
 
 ```json
@@ -4268,7 +4133,7 @@ import sys
 from pathlib import Path
 
 from harnesses.cyberzro_code_loader import enforce_airgap_env
-from infra.cyberzro_diaspora_loader import ClearanceAspect, build_purple_scorecard_card
+from infra.cyberzro_diaspora_loader import ClearanceAspect, build_purple_scorecard_card, verify_purple_scorecard_card
 from infra.local_llm_foundry_loader import (
     MODEL_PROFILES,
     build_training_dataset_from_audit,
@@ -4312,6 +4177,8 @@ def test_cyberzro_diaspora_clearance_aspects_enforce_blind_replay_barrier() -> N
     # Blue cell MUST NOT see Red cell posts during blind replay
     assert red_aspect.can_cell_view("BLUE_DEFENSIVE_SOC") is False
 
+    import secrets
+    test_key = secrets.token_bytes(32)
     card = build_purple_scorecard_card(
         engagement_id="CZ-2026-ACME01",
         scope_sha256="b" * 64,
@@ -4319,6 +4186,12 @@ def test_cyberzro_diaspora_clearance_aspects_enforce_blind_replay_barrier() -> N
         outcome_tier=1,
         rule_id="SIGMA-AD-DECEPTICON-SPN-001",
         evidence_sha256="c" * 64,
+        signer_key_id="fixture-purple",
+        signing_key=test_key,
+    )
+    assert verify_purple_scorecard_card(
+        card, authorized_purple_keys={"fixture-purple": test_key},
+        expected_engagement_id="CZ-2026-ACME01", expected_scope_sha256="b" * 64,
     )
     assert card["outcome_label"] == "1_PREVENTED"
     assert len(card["card_signature_sha256"]) == 64

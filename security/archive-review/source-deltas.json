@@ -1,0 +1,836 @@
+{
+  "baseline": {
+    "tar_git_blob": "a8ea5d76495c5b1c0d59a0a38f09498cf729471d",
+    "tar_sha256": "f749c3ebd2a3f20273a82c3e8d496ff02218609360c17252527b313fccf08188",
+    "bundle_git_blob": "1f94397b4b8133d945b358af63825e5a1040154e",
+    "bundle_sha256": "229b2495b5753e20761de7d801177812d6591e9c01a078c6d130e8dc00187c06",
+    "inner_commit": "1a413e881f554654e14332b0a94c53b1e7bce559"
+  },
+  "outer_commit": "6db5dfde9008b76f2f889a90e0de0fce5958fb0e",
+  "pull_requests": [
+    {
+      "pr": 1,
+      "outer": "99a81b312db16d201801c77c132569db866d26c3",
+      "finding": "acf_1cc5ec33debac53d07dcfb3689752332",
+      "bundle_tip": "8f565c8039597b7de3d2df9d84c05d08cb33145b",
+      "tar_changes": [
+        {
+          "path": "cyberzro-release-trust.conf",
+          "state": "added",
+          "pre_sha256": null,
+          "post_sha256": "9cfadf9ac897f5d78a84105f727dd44d1bfdc2cc504e265fdebc788433215c95",
+          "pre_executable": null,
+          "post_executable": false
+        },
+        {
+          "path": "install-cyberzro-claude-codex.sh",
+          "state": "modified",
+          "pre_sha256": "d55805c8824e458581df5bd903aa4271abc1a28112e1626c0a388d3e2e234aa4",
+          "post_sha256": "d3494839a1970d5b0aec6ba6caf7afc47b9cb503fdcd7c9d30e1d28675585760",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "tests/test_installer_supply_chain.py",
+          "state": "added",
+          "pre_sha256": null,
+          "post_sha256": "e683a5e40187a764703d4a502446eab5bcb65ad59d356471830b4c545b265051",
+          "pre_executable": null,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": [
+        {
+          "path": "cyberzro-release-trust.conf",
+          "state": "deleted",
+          "pre_sha256": "9cfadf9ac897f5d78a84105f727dd44d1bfdc2cc504e265fdebc788433215c95",
+          "post_sha256": null,
+          "pre_executable": false,
+          "post_executable": null
+        }
+      ]
+    },
+    {
+      "pr": 2,
+      "outer": "5a33231f248f9fdd510550ee6088b86ba85385ff",
+      "finding": "acf_192a461bfc854486957d00abe5dbac22",
+      "bundle_tip": "de64f4396021aeea6c1753f81e33c708b418071a",
+      "tar_changes": [
+        {
+          "path": "infra/cyberzro-diaspora/docker-compose.warroom.yml",
+          "state": "modified",
+          "pre_sha256": "5d29818755eaafb4afd97a51d50ebe92e868ff758c70a10f8e0b0cfa1a5d204b",
+          "post_sha256": "f790eb2b6ef53b04ed2e0d23017eacb120fcf19209ff850e00ebc3399f60dd12",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 3,
+      "outer": "81828fb239e499dab6ec621497e773d1c61176c0",
+      "finding": "acf_d45da5330628c4b77cee4466fd49d7cc",
+      "bundle_tip": "8dd677a785ffe646fcb9548cbb2cd2a0a35328b7",
+      "tar_changes": [
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "post_sha256": "dcebd7766c4fcdf3dc9852b8e3cd82d4d61bd196858f3b66205066ac471f66c8",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "e6bf4285804ef92fe59511517c6107ec043c1e1b6f21ed3b2e994cd3d6e281c9",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 4,
+      "outer": "b356476f4b1ec3f1ab2d7461d41b1af05cb04cb6",
+      "finding": "acf_dacd44b33270e71f840b4a752234124f",
+      "bundle_tip": "d842a69bdf7d962b3838215632d93aebbf8bad77",
+      "tar_changes": [
+        {
+          "path": "AGENTS.md",
+          "state": "modified",
+          "pre_sha256": "fcedb9a667cf656664e85929bf64531a9be74b1232a7765fb3cb24522701d5c3",
+          "post_sha256": "8e691d42484a7ccc556b1ac61a2a16ab84f18ce7a7fdc19da65ac8c1f4503fc4",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "post_sha256": "30c25c90d996304edc22b1a968c73e0726c0a9cae39e849389a8ae07e089ce8a",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "post_sha256": "89915cb37d47fb328aab9c0a05f42f59155355ecd8d196c784f8dcefef190dc5",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "d6649fa2e278e1d0b2b821e2042ee6df39b8777cf0fc5085bc905695334467b4",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "post_sha256": "d1bfcb718e0c5d7c0e7b49ac4d160288ded22b1e3ad2c8897044f4942a65787e",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 5,
+      "outer": "502b870ed77cc6d2e99c2923c62d5317e5c5e3f5",
+      "finding": "acf_7cccf962440328d00bae596df4e222db",
+      "bundle_tip": "19fcdb3912f818927b21bde820dea6724d3011c5",
+      "tar_changes": [
+        {
+          "path": "AGENTS.md",
+          "state": "modified",
+          "pre_sha256": "fcedb9a667cf656664e85929bf64531a9be74b1232a7765fb3cb24522701d5c3",
+          "post_sha256": "37f938c936b7f1d7fede1e56d72105e982637f8b417457a6a1482a3e3970bd5e",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "GEMINI.md",
+          "state": "modified",
+          "pre_sha256": "e0cfa7771876b928b01de136c02ff34384dfdb01ad01b11e91ef185d52426c39",
+          "post_sha256": "ded2268e7e26227dddd03ec0007214e107349c60d6cfcca152329b37267b7644",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "scripts/activate-client.sh",
+          "state": "modified",
+          "pre_sha256": "887b2954caea7bcfd454dee5930506dc9d0a600907614f199ffd7a8da8987ee6",
+          "post_sha256": "7ce95fb4bdf6c9a16e0710b558284f3d6f7a2bdfe1f27530afc092412c00ba75",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/apply_egress_nft.sh",
+          "state": "added",
+          "pre_sha256": null,
+          "post_sha256": "de354bafadd120a84f9437735fb52530049e9bfe9853206e37209e29b480a544",
+          "pre_executable": null,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "post_sha256": "73fdd1b54d2186e7f2498f344e7d4e4a6cc385504be22f0054a552af52a0e755",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/generate_egress_nft.py",
+          "state": "modified",
+          "pre_sha256": "dbbbc4802bcf0564d2fedbbbe5a3e5c84d3ee44e377cca85de383bf021d2c524",
+          "post_sha256": "db552b4d3a7892c0c3a07e6b35c588214691294aad326b88d68ba5f1465bac35",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "3daee4a8cab6e6ef9c82fc7d968b5c41b1e14bb080c96585a398d28d72f44d87",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 6,
+      "outer": "1fb12e2666af74d8123a0387bfc1db61557b727e",
+      "finding": "acf_6b8b1d2bc57f19450ebbec5052852a92",
+      "bundle_tip": "d341237d5d3db82fade08b07a5b1d59935895572",
+      "tar_changes": [
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "post_sha256": "ba7358e626a83c3c34405bf76a4baeabf28b19366edfa958970d8939cafa9188",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "post_sha256": "bf8971792e10e7dc98fcf2d63d01520341da10fd3b5a7b401158055c0eae7e59",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 7,
+      "outer": "1b90cb40b5a432e33340f2b7aa0d07d4a5073cf7",
+      "finding": "acf_a486f1241db6127b4ddd1e287e90b1e8",
+      "bundle_tip": "ef2fd5bffa509c2cd44e149f08ec2dd1a1c11267",
+      "tar_changes": [
+        {
+          "path": ".agents/mcp_config.json",
+          "state": "modified",
+          "pre_sha256": "d114ec7a1548ce53db158be7079d3cf717a0c40be5c44c54f7e4d9027f828b52",
+          "post_sha256": "b0aeb325b89977a5ae46b6a45f0abee26082a5b819837e3ea7433964cf302bc2",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/cyberzro-code/cyberzro_code_cli.py",
+          "state": "modified",
+          "pre_sha256": "e37c8a2fd1dd1b14e8361a098062d23b4d65f323eb081b9d082c0ed20b31ae8c",
+          "post_sha256": "4af96a3ac65658821765a66ac81a1f95001afc9e893726d5f4f18e60d5c55ce2",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "post_sha256": "a3cb398fa16d93fe68c9433843b3b1b5ef2d546e2429621e4851c8acc8b6b762",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope_gatekeeper_mcp_loader.py",
+          "state": "modified",
+          "pre_sha256": "0b4fbdee6714e61527ae465a4003899a8fa46bbad31de84405561a153c39afc6",
+          "post_sha256": "cd77b3facea221cd734e2e9f544615a2c848dd454fad2afe937f40257571481d",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "install-cyberzro-claude-codex.sh",
+          "state": "modified",
+          "pre_sha256": "d55805c8824e458581df5bd903aa4271abc1a28112e1626c0a388d3e2e234aa4",
+          "post_sha256": "0639f6d4285df3afc2f9e17317a7fb7640ad1aca1f90844816b41cd8b266644b",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/activate-client.sh",
+          "state": "modified",
+          "pre_sha256": "887b2954caea7bcfd454dee5930506dc9d0a600907614f199ffd7a8da8987ee6",
+          "post_sha256": "e0b1021bf84a5af5d763781ed65b8ffaab04dfd76eb4ce9d77f2d1d06e329e9d",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "a8bbb01cf29f99aac8c13cdbb3c2068874e3bd94abfcd05e9aac93c6b0669a77",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_custom_forks_and_foundry.py",
+          "state": "modified",
+          "pre_sha256": "a2559868758cc1c07ec1cfbf480f551c1cadacdc71c3c6cd0745460380db267c",
+          "post_sha256": "6628aa7b69b75daff5a8919a040394bd501754701ea193752791322ce7ca8eb4",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "post_sha256": "24009e190dea6f749bd43cc458c489c56156762c127ca961a9ae73a8084bf6ef",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 8,
+      "outer": "c6c841fdf8af478b6f3c7cf0f9c036d4b585431f",
+      "finding": "acf_99b798d9b98faf18aa9fffa3c9568b7f",
+      "bundle_tip": "31f768f667cdb918a4eb8bcb6c62968296e713f0",
+      "tar_changes": [
+        {
+          "path": ".agents/mcp_config.json",
+          "state": "modified",
+          "pre_sha256": "d114ec7a1548ce53db158be7079d3cf717a0c40be5c44c54f7e4d9027f828b52",
+          "post_sha256": "f6a3550fff5926cadb24da734e0cdc76f8e717d7c285fb6f2a45fcc828db6fba",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/cyberzro-code/cyberzro_code_cli.py",
+          "state": "modified",
+          "pre_sha256": "e37c8a2fd1dd1b14e8361a098062d23b4d65f323eb081b9d082c0ed20b31ae8c",
+          "post_sha256": "415a549e5a273db30e6048ee507893ca82b154d7b68febea276bd60fca205bd2",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "post_sha256": "f5208fe993363a3d7f5b205812ac13454dc918df1e6b139fa3dd174f5bd14060",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "install-cyberzro-claude-codex.sh",
+          "state": "modified",
+          "pre_sha256": "d55805c8824e458581df5bd903aa4271abc1a28112e1626c0a388d3e2e234aa4",
+          "post_sha256": "06f1c4504cd9fbe9e60c4f658bce96317aba36dffcbb8c4be6af1ff1acd60fd2",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/activate-client.sh",
+          "state": "modified",
+          "pre_sha256": "887b2954caea7bcfd454dee5930506dc9d0a600907614f199ffd7a8da8987ee6",
+          "post_sha256": "bdabfead3e3085d2bc10bc85cb652165eb86d9d40c86d550752a2c366010e9d2",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "post_sha256": "d71fcb11ea1855d7b2e0046d94904d499e95cd7d56e016f0781d8aaba2222dae",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "templates/scope.sha256",
+          "state": "added",
+          "pre_sha256": null,
+          "post_sha256": "25fe094890ba34caa88bed6fb02efbfc96376340e31238c840e342f65e242f55",
+          "pre_executable": null,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "1e66fb56a296718a400c78087dc5caf0a2238202f6ecc63bb516d35f5a6a4a26",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "post_sha256": "73d255de3a453e515c8955399fd369be59fc99624a6c11681273c1cc3864b792",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 9,
+      "outer": "c4e6c7117d6963956f3235d89c499ac5b67e866f",
+      "finding": "acf_22c085c7b2be89563227a951f392015d",
+      "bundle_tip": "d8ddb608e57fc50ef48a7ad28ea3c6c46af3f39b",
+      "tar_changes": [
+        {
+          "path": "AGENTS.md",
+          "state": "modified",
+          "pre_sha256": "fcedb9a667cf656664e85929bf64531a9be74b1232a7765fb3cb24522701d5c3",
+          "post_sha256": "3c0a4621ba81dcdb7d1360c382fd3386eebcf6308b27b44634d738cd59dec198",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "GEMINI.md",
+          "state": "modified",
+          "pre_sha256": "e0cfa7771876b928b01de136c02ff34384dfdb01ad01b11e91ef185d52426c39",
+          "post_sha256": "4fe9be7e7ec4786823ded6ad2a4cf40cfbfdbe36393d8d91da1ae2816edd609b",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "Red_Blue_Purple_Team_Framework.txt",
+          "state": "modified",
+          "pre_sha256": "1e80c7ea5046e86c16c3576bab4634c087d37fed8155b20c42aa3bd4aae0564b",
+          "post_sha256": "6f8aec65d0bcc97fc92f99751bbb3bfa8220a7a824d8260d32c6dc82a143db7d",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "post_sha256": "997d0aba666c563dbe6557b370ec0c857a486eda2fccc63340a7df9612212f5d",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope_gatekeeper_mcp_loader.py",
+          "state": "modified",
+          "pre_sha256": "0b4fbdee6714e61527ae465a4003899a8fa46bbad31de84405561a153c39afc6",
+          "post_sha256": "b605d2076cc468ac95dcc771f53d299eefaac44ec4648fbd38707ba0c8678d48",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "install-cyberzro-claude-codex.sh",
+          "state": "modified",
+          "pre_sha256": "d55805c8824e458581df5bd903aa4271abc1a28112e1626c0a388d3e2e234aa4",
+          "post_sha256": "b4a1bd317902725e4f23e2cf664190d252c25c24ebd3e2bcb6dc8505206eb516",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/activate-client.sh",
+          "state": "modified",
+          "pre_sha256": "887b2954caea7bcfd454dee5930506dc9d0a600907614f199ffd7a8da8987ee6",
+          "post_sha256": "f88aacea05495060ed1a7ebbad3abd9c18d22192ec904b89d4f62baa56b2574c",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/cyberzro-doctor.py",
+          "state": "modified",
+          "pre_sha256": "0c5d33b995b8a886f15442515589c30e9f541af362f35bce434b63554ddf2843",
+          "post_sha256": "38686ff3a28c66f56f86c16465afeb9c24b64c1d028057ae157bd232267e4b18",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "post_sha256": "b23160c5e1c6c9b6f968bdf2e64bf5655e715edf34da3b0c59b9984d2f6cb755",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "e74aa6e9a1cc7cd13602975bc8c832c7f03585048cdfbd718a03807361ca27cd",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "post_sha256": "d1885f9f2f0f2b0a8440ca13c2468723c09d0204594544326bd2dab300378c6b",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 10,
+      "outer": "a151e9b5f2cd8ecf6e791e77097ce877d8dc9a81",
+      "finding": "acf_7473385435b97b332221e118c7da8056",
+      "bundle_tip": "a9346d0c0030d3ad55ab4453f402ad13a7c6ea57",
+      "tar_changes": [
+        {
+          "path": "scripts/activate-client.sh",
+          "state": "modified",
+          "pre_sha256": "887b2954caea7bcfd454dee5930506dc9d0a600907614f199ffd7a8da8987ee6",
+          "post_sha256": "7585fa9fd5182fc64da89f20659c9c1ffde2d25caef921f08f39d01e2728a877",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "post_sha256": "90e342d6aec2298f89bb723621c5be41ceb32b37797d0d7dde2e36598bb300e7",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "365daa2b36ac59cf59eca1b621487b5c307b46f46262fc27097dcbdfad6518e0",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 11,
+      "outer": "3d20692efa743c8c6904f603cc0d52b69c1ec081",
+      "finding": "acf_9fa99b468449fd971b3087160895ac0e",
+      "bundle_tip": "920236710a79a7a17e364b340ab9fe3fda42771d",
+      "tar_changes": [
+        {
+          "path": "infra/local-llm-foundry/train_cyberzro_foundry.py",
+          "state": "modified",
+          "pre_sha256": "9502b94ff982c490da583e2d2df51f1677e99befa6f062f4b57b1331dadbcd9d",
+          "post_sha256": "67b4a9db88c82489632805548f5df6b540f7a87f089613759813add28e66f64e",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_custom_forks_and_foundry.py",
+          "state": "modified",
+          "pre_sha256": "a2559868758cc1c07ec1cfbf480f551c1cadacdc71c3c6cd0745460380db267c",
+          "post_sha256": "141b95df94024d49cbcffe40ed7db826274b74228115e7a2cf062aa56d3b0e1d",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 12,
+      "outer": "cfda6d46a7e9b7c3b79b1b1dc53baf8db5206cb2",
+      "finding": "acf_95c586af511dd64191b723def916fe17",
+      "bundle_tip": "ed3ffb268cc13732d5e5430f2d45cca86574b761",
+      "tar_changes": [
+        {
+          "path": "infra/cyberzro-diaspora/scope_aspects.py",
+          "state": "modified",
+          "pre_sha256": "6617b2d2644e985dbb3ec241187088e0e1f3d95f8e67e43d27c0cc762111afce",
+          "post_sha256": "ac7f9d90688bdeee1e377bc16d12aa877201a2825d74c3cc9f3e09a9f1385f20",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "infra/cyberzro_diaspora_loader.py",
+          "state": "modified",
+          "pre_sha256": "560943449dc08f774739a61239913a1b75e9418261cc41682147f81d0aaf9262",
+          "post_sha256": "f8705b648851817d32da62c618cca037dad3725b0e7d13d003b4f2f5f7065e71",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_custom_forks_and_foundry.py",
+          "state": "modified",
+          "pre_sha256": "a2559868758cc1c07ec1cfbf480f551c1cadacdc71c3c6cd0745460380db267c",
+          "post_sha256": "42dcf055eba0e42768d64ad9ee8133eefa6a469f95cfecda92aa0dadb42c9ce5",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 13,
+      "outer": "80fde1f7e91f687ec4c9a169c410bfe3c4ea704e",
+      "finding": "acf_4c58cf21cb17a7d9a9290a1dddf2f99d",
+      "bundle_tip": "546329ede7324525a4584a76fc42cf52a5b6a784",
+      "tar_changes": [
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "post_sha256": "dc1c2e02a5ceed83e7f24699c6bb2a1e37a3bbf2624483619e7527112f57d455",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope_gatekeeper_mcp_loader.py",
+          "state": "modified",
+          "pre_sha256": "0b4fbdee6714e61527ae465a4003899a8fa46bbad31de84405561a153c39afc6",
+          "post_sha256": "9f8e406abd25dcd7d4ff145eb360d0aff494e96a014ed4ec81f0aec1e5c0c9b1",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "post_sha256": "17f832e109d8058b6ddb6f629708267ca24143752d464c8a68ccabcfd32a6922",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": []
+    },
+    {
+      "pr": 14,
+      "outer": "d1402d5d31f35981e8441c0399f56d0b80aa3713",
+      "finding": "acf_3063c0b8e76aa780f95fdd1d9cdcf5d5",
+      "bundle_tip": "1a413e881f554654e14332b0a94c53b1e7bce559",
+      "tar_changes": [
+        {
+          "path": "AGENTS.md",
+          "state": "modified",
+          "pre_sha256": "fcedb9a667cf656664e85929bf64531a9be74b1232a7765fb3cb24522701d5c3",
+          "post_sha256": "5b19f00c1b70c58611b03bfc927d3d104306990855742213639d85bbb782b701",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "GEMINI.md",
+          "state": "modified",
+          "pre_sha256": "e0cfa7771876b928b01de136c02ff34384dfdb01ad01b11e91ef185d52426c39",
+          "post_sha256": "2a56e7ef9b482bb09f0b638853c2ad9a64c9a46491df55fe7fe3e034a1680bf1",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "Red_Blue_Purple_Team_Framework.txt",
+          "state": "modified",
+          "pre_sha256": "1e80c7ea5046e86c16c3576bab4634c087d37fed8155b20c42aa3bd4aae0564b",
+          "post_sha256": "f64be8d1416c07787ebc5d6796ef85a8709d0eff4988874a439248b7b32106d7",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/cyberzro-code/cyberzro_code_cli.py",
+          "state": "modified",
+          "pre_sha256": "e37c8a2fd1dd1b14e8361a098062d23b4d65f323eb081b9d082c0ed20b31ae8c",
+          "post_sha256": "49c48391cb644606082066478259098a60f9038c58cb6d6c9377140420ed4114",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "post_sha256": "9817fe1c597aa3291762c33efdeef25c52f5824c01b7a84b6db717a8e0865dc0",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope_gatekeeper_mcp_loader.py",
+          "state": "modified",
+          "pre_sha256": "0b4fbdee6714e61527ae465a4003899a8fa46bbad31de84405561a153c39afc6",
+          "post_sha256": "4112715a24969cb81f5188570cbce15aea25d1438618b41f3644bd758c9f9490",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "infra/local-llm-foundry/train_cyberzro_foundry.py",
+          "state": "modified",
+          "pre_sha256": "9502b94ff982c490da583e2d2df51f1677e99befa6f062f4b57b1331dadbcd9d",
+          "post_sha256": "60ddb22781c5920415aef1878b69b91ff47ba759cdbc8e3c71cdd5744c9c87fc",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "scripts/activate-client.sh",
+          "state": "modified",
+          "pre_sha256": "887b2954caea7bcfd454dee5930506dc9d0a600907614f199ffd7a8da8987ee6",
+          "post_sha256": "42b535f73f415beca736437a99b9a63cfdadfca4ce96cd477bb2f38e1fc7a53d",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "post_sha256": "6c28035d8f72427785a51af543c181ed3455eb8034db09c8da26160cc6d0257d",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "templates/audit.jsonl",
+          "state": "deleted",
+          "pre_sha256": "2b226ecad41190fe23d6d953b77aa64f6e4e38723bd52c055b3b66427b051204",
+          "post_sha256": null,
+          "pre_executable": false,
+          "post_executable": null
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "post_sha256": "2015fe8fb2e57bf5e7285d77774988a2ff9013b5d3bbf9fdf1a476fdf84b7ff8",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_custom_forks_and_foundry.py",
+          "state": "modified",
+          "pre_sha256": "a2559868758cc1c07ec1cfbf480f551c1cadacdc71c3c6cd0745460380db267c",
+          "post_sha256": "56899b1b0e5cdefbd2553c2cd437420e78dffb000792c75ebb6012059282661f",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "post_sha256": "f6a53faab886084951607dd789ad61342533c0909dc10418a16f155121c8b6d9",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ],
+      "tar_to_bundle_differences": [
+        {
+          "path": "AGENTS.md",
+          "state": "modified",
+          "pre_sha256": "5b19f00c1b70c58611b03bfc927d3d104306990855742213639d85bbb782b701",
+          "post_sha256": "fcedb9a667cf656664e85929bf64531a9be74b1232a7765fb3cb24522701d5c3",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "GEMINI.md",
+          "state": "modified",
+          "pre_sha256": "2a56e7ef9b482bb09f0b638853c2ad9a64c9a46491df55fe7fe3e034a1680bf1",
+          "post_sha256": "e0cfa7771876b928b01de136c02ff34384dfdb01ad01b11e91ef185d52426c39",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "Red_Blue_Purple_Team_Framework.txt",
+          "state": "modified",
+          "pre_sha256": "f64be8d1416c07787ebc5d6796ef85a8709d0eff4988874a439248b7b32106d7",
+          "post_sha256": "1e80c7ea5046e86c16c3576bab4634c087d37fed8155b20c42aa3bd4aae0564b",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/cyberzro-code/cyberzro_code_cli.py",
+          "state": "modified",
+          "pre_sha256": "49c48391cb644606082066478259098a60f9038c58cb6d6c9377140420ed4114",
+          "post_sha256": "e37c8a2fd1dd1b14e8361a098062d23b4d65f323eb081b9d082c0ed20b31ae8c",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope-gatekeeper-mcp/server.py",
+          "state": "modified",
+          "pre_sha256": "9817fe1c597aa3291762c33efdeef25c52f5824c01b7a84b6db717a8e0865dc0",
+          "post_sha256": "a5ac61bd2adcbc53d131df98d6d61efeb1bd042c22687d87ecdfea05fd19c193",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "harnesses/scope_gatekeeper_mcp_loader.py",
+          "state": "modified",
+          "pre_sha256": "4112715a24969cb81f5188570cbce15aea25d1438618b41f3644bd758c9f9490",
+          "post_sha256": "0b4fbdee6714e61527ae465a4003899a8fa46bbad31de84405561a153c39afc6",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "infra/local-llm-foundry/train_cyberzro_foundry.py",
+          "state": "modified",
+          "pre_sha256": "60ddb22781c5920415aef1878b69b91ff47ba759cdbc8e3c71cdd5744c9c87fc",
+          "post_sha256": "9502b94ff982c490da583e2d2df51f1677e99befa6f062f4b57b1331dadbcd9d",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "scripts/activate-client.sh",
+          "state": "modified",
+          "pre_sha256": "42b535f73f415beca736437a99b9a63cfdadfca4ce96cd477bb2f38e1fc7a53d",
+          "post_sha256": "887b2954caea7bcfd454dee5930506dc9d0a600907614f199ffd7a8da8987ee6",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "scripts/deactivate-client.sh",
+          "state": "modified",
+          "pre_sha256": "6c28035d8f72427785a51af543c181ed3455eb8034db09c8da26160cc6d0257d",
+          "post_sha256": "a02b81e13b44ab2e1d85be24100ed41a1fa1a520428739b74f33ab14fd55c2d1",
+          "pre_executable": true,
+          "post_executable": true
+        },
+        {
+          "path": "templates/audit.jsonl",
+          "state": "added",
+          "pre_sha256": null,
+          "post_sha256": "2b226ecad41190fe23d6d953b77aa64f6e4e38723bd52c055b3b66427b051204",
+          "pre_executable": null,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_client_lifecycle.py",
+          "state": "modified",
+          "pre_sha256": "2015fe8fb2e57bf5e7285d77774988a2ff9013b5d3bbf9fdf1a476fdf84b7ff8",
+          "post_sha256": "f231be3847841ba80996da19e2b2d4ef5acfa3d48dde54a5ed01868d94fc1961",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_custom_forks_and_foundry.py",
+          "state": "modified",
+          "pre_sha256": "56899b1b0e5cdefbd2553c2cd437420e78dffb000792c75ebb6012059282661f",
+          "post_sha256": "a2559868758cc1c07ec1cfbf480f551c1cadacdc71c3c6cd0745460380db267c",
+          "pre_executable": false,
+          "post_executable": false
+        },
+        {
+          "path": "tests/test_mcpwn_scope_proxy.py",
+          "state": "modified",
+          "pre_sha256": "f6a53faab886084951607dd789ad61342533c0909dc10418a16f155121c8b6d9",
+          "post_sha256": "541e8d50c60eeb2654c39034d22907defe0efb9ad4effb4681e65b0aa3335460",
+          "pre_executable": false,
+          "post_executable": false
+        }
+      ]
+    }
+  ]
+}

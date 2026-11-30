@@ -14,15 +14,15 @@ The original tarball SHA-256 is `f749c3ebd2a3f20273a82c3e8d496ff02218609360c1725
 
 ## Security disposition
 
-Daybreak reported 9 high and 6 medium findings against the original tar at outer commit `6db5dfde9008`. At inspection all 15 were marked in progress. The dispositions below apply to the combined public documentation revision.
+Daybreak reported 9 high and 6 medium findings against the original tar at outer commit `6db5dfde9008`. At inspection all 15 were marked in progress. The dispositions below describe the public examples and operator tools. The Daybreak records refer to the historical artifact.
 
 | Original PR | Finding | Change in this revision |
 | --- | --- | --- |
 | #1 | Installer provenance | The public installer example exits immediately. The old push and install guide is retired. |
 | #2 | Shared unauthenticated bus | Each cell has dedicated internal networks and state services. |
 | #3 | Remote kill-scope substitution | The combined shutdown example refuses to replace remote scope based only on an operator-supplied hostname. An independent engagement-to-VM binding is required. |
-| #4 | Audit corruption can block shutdown | Cooperating ledger writers serialize appends. Shutdown immediately reports unconfirmed containment and directs the operator to the trusted response console without consulting workload evidence. |
-| #5 | Unenforced egress and established-flow exception | Live activation is disabled. The rules example drops IP traffic. Full bridge isolation needs trusted interface selection and independent data-plane confirmation. |
+| #4 | Audit corruption can block shutdown | The legacy example escalates. The [operator control](../controls/README.md) looks up the bound local VM and requests suspension independently of workload logs before inspecting interfaces. |
+| #5 | Unenforced egress and established-flow exception | The public activation example is disabled. The [containment tool](../controls/contain_vm.py) suspends a bound VM, disconnects supported live and persistent virtual NICs and checks both views. Confirm data-plane behavior for each deployment topology. |
 | #6 | Ambiguous URL authorization | The offline policy evaluator applies origin, effective port and path-boundary checks with exclusion precedence. |
 | #7 | Caller-selected privilege | The offline evaluator rejects supplied tiers and uses least privilege. |
 | #8 | Workload-writable authorization state | Scope bytes must match an independently provisioned root-controlled digest on a read-only mount. |
@@ -31,9 +31,9 @@ Daybreak reported 9 high and 6 medium findings against the original tar at outer
 | #11 | Untrusted training input | Direct audit-to-training export is disabled. Previously derived datasets need separate review. |
 | #12 | Forged scorecards | The example uses a separately provisioned HMAC key, an authorized key ID and a caller-maintained replay record. |
 | #13 | Gatekeeper resource exhaustion | The public stdio entry point exits before reading input. |
-| #14 | False audit authenticity | Workload-controlled hash chains cannot certify closeout. The shutdown example leaves files and volumes untouched and returns an incomplete status pending independent containment and attestation. |
+| #14 | False audit authenticity | The [offline verifier](../controls/verify_audit.py) checks exact evidence bytes and count against an independent collector’s signed final checkpoint. The operator supplies the pinned public key, case, stream and current final nonce separately. |
 | No original PR | Mutable container image tags | All twelve Compose image declarations require an explicitly supplied SHA-256 digest. There is no default digest. |
 
 ## Verification boundary
 
-The regression checks inspect the public documentation and tree. Isolated fixtures exercised the defensive decision logic with synthetic data. No historical installer, agent workflow, VM deployment or live firewall operation ran. The public examples do not establish production isolation, signing key custody, protected log storage or emergency containment on an already installed system. The original Daybreak scan targeted the historical archive. A scan of deployed source or release artifacts is a separate piece of evidence.
+The original Daybreak scan targeted the withdrawn tarball. The public tests exercise the examples and the two operator tools, including real Ed25519 signatures against synthetic records. A disposable QEMU guest verified suspension and persistent link updates. None of these tests covers a client installation. Operational use requires a trusted local hypervisor, independently witnessed audit events and signing-key custody appropriate to that deployment. See the [operator guide](../controls/README.md) for prerequisites and receipt semantics.

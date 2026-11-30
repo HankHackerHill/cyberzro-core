@@ -1,0 +1,35 @@
+name: Disposable VM containment
+on:
+  pull_request:
+    paths:
+      - 'security/controls/**'
+      - 'security/tests/bridge_ci/**'
+      - 'tests/**'
+      - '.github/workflows/contain-vm-bridge.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Require a GitHub-hosted Linux runner
+        shell: bash
+        run: '[[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run public security regression tests
+        run: /usr/bin/python3 -B -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Install Ubuntu guest kernel and test tools
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            qemu-system-x86 libvirt-daemon-system libvirt-clients python3-libvirt linux-image-generic \
+            busybox-static cpio gcc libc6-dev kmod iproute2 iptables zstd xz-utils
+          sudo systemctl start libvirtd
+      - name: Prove containment on the disposable bridge
+        run: sudo --preserve-env=RUNNER_ENVIRONMENT,GITHUB_ACTIONS bash security/tests/bridge_ci/run.sh

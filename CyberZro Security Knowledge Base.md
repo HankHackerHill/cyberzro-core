@@ -1,7 +1,7 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
@@ -638,23 +638,13 @@ echo "[APPLIED] Activated client '${CLIENT_SLUG}' in ${CLIENT_DIR}"
 
 ```bash
 #!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Client Deactivation & Closeout Lifecycle Script (deactivate-client.sh)
-# Phases:
-#   1. Input Validation & Dry-Run Check
-#   2. Pull VM Audit Log (/tmp/parrot-audit.jsonl) & Verify Both SHA-256 Hash Chains
-#      (Aborts non-zero with "AUDIT HASH TAMPER" before archiving/teardown if tampered)
-#   3. Trip Local & VM Kill Switch (kill_switch.active = true)
-#   4. Archive Workspace to _archives/<slug>-<TS>.tar.gz (0600) + .sha256 in 0700 dir
-#   5. Tear Down Rakazo Tier 2 Containers & Volumes (docker compose down -v)
-#   6. Reset All 4 Hermes Profiles to Fail-Closed Templates & Purge Residual Secrets
-#   7. Reset Claude, Gemini, Antigravity & Codex Configs to Fail-Closed Templates
-# Defaults to --dry-run (zero mutations) unless --apply is explicitly passed.
-# ==============================================================================
+# Emergency stop only. Operational containment and evidence provenance require
+# independent confirmation. Apply remains incomplete; dry-run changes nothing.
 set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${CYBERZRO_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 ENGAGEMENTS_ROOT="${CYBERZRO_ENGAGEMENTS_ROOT:-${HOME}/cyberzro-engagements}"
 
 CLIENT_SLUG=""
@@ -683,216 +673,205 @@ if [[ ! "$CLIENT_SLUG" =~ ^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$ ]]; then
   exit 2
 fi
 
+REMOTE_VALID=1
+if [[ -n "$VM_IP" ]]; then
+  if [[ ! "$VM_ADMIN" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || ! python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$VM_IP"; then
+    echo "ERROR: Invalid VM destination; only the local stop can be attempted." >&2
+    REMOTE_VALID=0
+  fi
+fi
+
 CLIENT_DIR="${ENGAGEMENTS_ROOT}/${CLIENT_SLUG}"
 WS_DIR="${CLIENT_DIR}/workspace"
 
-if [[ ! -d "$WS_DIR" ]]; then
-  echo "ERROR: Client workspace does not exist: $WS_DIR" >&2
-  exit 2
-fi
-
 if (( APPLY == 0 )); then
-  echo "[DRY-RUN] Would deactivate client '${CLIENT_SLUG}'. Zero mutations performed."
+  echo "[DRY-RUN] Would attempt supported stop steps; evidence and volumes are retained."
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Phase 1: Pull VM Audit Log (if --vm-ip specified)
-# ---------------------------------------------------------------------------
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${VM_ADMIN}@${VM_IP}:/tmp/parrot-audit.jsonl" "${WS_DIR}/parrot-audit.jsonl" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 2: Verify SHA-256 Hash Chains on Local & VM Audit Logs (Fail-Closed)
-# ---------------------------------------------------------------------------
-python3 - "$WS_DIR" << 'PY'
-import hashlib
-import json
-import sys
-from pathlib import Path
-
-ws_dir = Path(sys.argv[1])
-
-def verify_chain(path: Path) -> int:
-    if not path.is_file():
-        return 0
-    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    prev = "0" * 64
-    count = 0
-    for idx, line in enumerate(lines, start=1):
-        entry = json.loads(line)
-        rec_prev = entry.get("prev_sha256")
-        rec_sha = entry.get("entry_sha256")
-        if rec_prev != prev:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (prev_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        body = {k: v for k, v in entry.items() if k != "entry_sha256"}
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        expected_sha = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
-        if rec_sha != expected_sha:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (entry_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        prev = rec_sha
-        count += 1
-    return count
-
-for fname in ("audit.jsonl", "parrot-audit.jsonl"):
-    fpath = ws_dir / fname
-    if fpath.is_file():
-        n = verify_chain(fpath)
-        print(f"Verified {n} hash-chained audit entries in {fname}")
-PY
-
-# ---------------------------------------------------------------------------
-# Phase 3: Trip Local & VM Kill Switch (kill_switch.active = true)
-# ---------------------------------------------------------------------------
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-
-python3 - "${WS_DIR}/scope.json" "$TS" << 'PY'
+# Pin each directory before inspecting or replacing the scope. Preserve its old bytes.
+lock_local() {
+  python3 -I - "$WS_DIR" "$CLIENT_SLUG" "${1:-}" <<'PY_LOCAL'
+from contextlib import ExitStack
+from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
+import secrets
 import stat
+import sys
+
+workspace, slug, payload = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+if not workspace.is_absolute() or ".." in workspace.parts:
+    raise SystemExit("A trusted absolute engagement path is required")
+directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+limit = 8 * 1024 * 1024
+
+with ExitStack() as opened:
+    parent = os.open("/", directory)
+    opened.callback(os.close, parent)
+    for name in workspace.parts[1:]:
+        parent = os.open(name, directory, dir_fd=parent)
+        opened.callback(os.close, parent)
+        info = os.fstat(parent)
+        if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise SystemExit("Unsafe scope ancestry; apply the stop through a trusted operator")
+    fd = os.open("scope.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise SystemExit("Unsafe scope metadata")
+        original = source.read(limit + 1)
+    if len(original) > limit:
+        raise SystemExit("Scope exceeds size bound")
+    data = json.loads(original)
+    if not isinstance(data, dict) or data.get("client_slug") != slug:
+        raise SystemExit("Local scope client mismatch")
+    data["kill_switch"] = {"active": True, "reason": "Emergency containment",
+                           "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    locked = (json.dumps(data, indent=2) + "\n").encode()
+    def write_new(name, contents):
+        fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        with os.fdopen(fd, "wb") as out:
+            out.write(contents)
+            out.flush()
+            os.fsync(out.fileno())
+    token = secrets.token_hex(12)
+    write_new(".scope-before-stop." + token + ".json", original)
+    os.fsync(parent)
+    pending = ".scope-stop." + token + ".json"
+    write_new(pending, locked)
+    os.replace(pending, "scope.json", src_dir_fd=parent, dst_dir_fd=parent)
+    os.fsync(parent)
+    if payload:
+        with open(payload, "xb") as out:
+            out.write(locked)
+PY_LOCAL
+}
+
+# Prepare a private transmission snapshot when remote transfer was requested.
+# Keep trying the local stop independently of transport snapshot availability.
+PAYLOAD=""
+STAGING=""
+if [[ -n "$VM_IP" && "$REMOTE_VALID" == 1 ]]; then
+  if STAGING="$(mktemp -d -- /tmp/cyberzro-stop.XXXXXXXXXX)"; then
+    PAYLOAD="$STAGING/locked.json"
+    trap 'rm -f -- "$PAYLOAD"; rmdir -- "$STAGING"' EXIT
+  fi
+fi
+if ! lock_local "$PAYLOAD"; then
+  echo "ERROR: Local stop or locked snapshot not confirmed; enable independent isolation." >&2
+  exit 4
+fi
+
+if [[ -n "$PAYLOAD" ]]; then
+  SCOPE_SHA256="$(python3 -I - "$PAYLOAD" << 'PY'
+import hashlib
 import sys
 from pathlib import Path
 
 scope_path = Path(sys.argv[1])
-ts = sys.argv[2]
-if scope_path.is_file():
-    data = json.loads(scope_path.read_text(encoding="utf-8"))
-    ks = data.setdefault("kill_switch", {})
-    ks["active"] = True
-    ks["reason"] = f"Engagement deactivated at {ts}"
-    ks["updated_at_utc"] = ts
-    scope_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.chmod(scope_path, stat.S_IRUSR | stat.S_IWUSR)
+print(hashlib.sha256(scope_path.read_bytes()).hexdigest())
 PY
+)"
 
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json" || true
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 4: Archive Workspace with Verified SHA-256 Digest
-# ---------------------------------------------------------------------------
-ARCHIVE_DIR="${ENGAGEMENTS_ROOT}/_archives"
-mkdir -p "$ARCHIVE_DIR"
-chmod 0700 "$ARCHIVE_DIR"
-
-TAR_PATH="${ARCHIVE_DIR}/${CLIENT_SLUG}-${TS}.tar.gz"
-tar -C "$CLIENT_DIR" -czf "$TAR_PATH" workspace
-chmod 0600 "$TAR_PATH"
-
-python3 - "$TAR_PATH" << 'PY'
+  REMOTE_SCOPE_INSTALLER="$(cat << 'PY'
 import hashlib
+import json
 import os
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
-tar_path = Path(sys.argv[1])
-digest = hashlib.sha256(tar_path.read_bytes()).hexdigest()
-sha_path = Path(f"{tar_path}.sha256")
-sha_path.write_text(f"{digest}  {tar_path.name}\n", encoding="utf-8")
-os.chmod(sha_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
+expected_client = sys.argv[1]
+expected_sha256 = sys.argv[2]
+install_dir = Path("/etc/cyberzro")
+metadata = install_dir.lstat()
+if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
+    raise SystemExit("untrusted scope installation directory")
 
-# ---------------------------------------------------------------------------
-# Phase 5: Tear Down Rakazo Tier 2 Containers & Volumes
-# ---------------------------------------------------------------------------
-RAKAZO_DIR="${CLIENT_DIR}/rakazo"
-if [[ -d "$RAKAZO_DIR" ]]; then
-  (
-    cd "$RAKAZO_DIR"
-    docker compose -f docker-compose.images.yml -f docker-compose.override.yml down -v
-  )
+staging_dir = Path(tempfile.mkdtemp(prefix=".scope-install.", dir=install_dir))
+os.chmod(staging_dir, 0o700)
+fd, staging_name = tempfile.mkstemp(prefix="scope.json.", dir=staging_dir)
+staging_path = Path(staging_name)
+try:
+    os.fchmod(fd, 0o600)
+    digest = hashlib.sha256()
+    with os.fdopen(fd, "wb") as staged:
+        while chunk := sys.stdin.buffer.read(1024 * 1024):
+            staged.write(chunk)
+            digest.update(chunk)
+        staged.flush()
+        os.fsync(staged.fileno())
+
+    actual_sha256 = digest.hexdigest()
+    if actual_sha256 != expected_sha256:
+        raise SystemExit("scope SHA-256 mismatch")
+
+    scope = json.loads(staging_path.read_text(encoding="utf-8"))
+    if scope.get("client_slug") != expected_client:
+        raise SystemExit("scope client_slug mismatch")
+    if scope.get("kill_switch", {}).get("active") is not True:
+        raise SystemExit("scope kill switch is not active")
+
+    os.chmod(staging_path, 0o600)
+    destination = install_dir / "scope.json"
+    current_fd = os.open(destination, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(current_fd, "rb") as current:
+        info = os.fstat(current.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise SystemExit("untrusted current VM scope")
+        original = current.read(8 * 1024 * 1024 + 1)
+    if len(original) > 8 * 1024 * 1024 or json.loads(original).get("client_slug") != expected_client:
+        raise SystemExit("existing VM scope does not match the requested client")
+    backup_fd, _ = tempfile.mkstemp(prefix=".scope-before-stop.", suffix=".json", dir=install_dir)
+    with os.fdopen(backup_fd, "wb") as backup:
+        backup.write(original)
+        backup.flush()
+        os.fsync(backup.fileno())
+    directory_fd = os.open(install_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(directory_fd)
+        os.replace(staging_path, destination)
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+    print(f"CYBERZRO_SCOPE_INSTALLED {expected_client} {actual_sha256}")
+finally:
+    try:
+        staging_path.unlink()
+    except FileNotFoundError:
+        pass
+    try:
+        staging_dir.rmdir()
+    except FileNotFoundError:
+        pass
+PY
+)"
+  # Quote the fixed containment-only program as a single remote shell argument.
+  REMOTE_SCOPE_INSTALLER_QUOTED="$(printf '%s' "$REMOTE_SCOPE_INSTALLER" |
+      python3 -c 'import shlex, sys; print(shlex.quote(sys.stdin.read()))')"
+  EXPECTED_REMOTE_ACK="CYBERZRO_SCOPE_INSTALLED ${CLIENT_SLUG} ${SCOPE_SHA256}"
+  if ! REMOTE_ACK="$(
+      timeout --kill-after=5s 45s ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -- "${VM_ADMIN}@${VM_IP}" \
+        "sudo -n /usr/bin/python3 -I -c ${REMOTE_SCOPE_INSTALLER_QUOTED} '${CLIENT_SLUG}' '${SCOPE_SHA256}'" \
+        < "$PAYLOAD"
+    )"; then
+    echo "ERROR: Remote VM locked scope installation failed." >&2
+    exit 4
+  fi
+  if [[ "$REMOTE_ACK" != "$EXPECTED_REMOTE_ACK" ]]; then
+    echo "ERROR: Remote VM did not acknowledge the locked scope installation." >&2
+    exit 4
+  fi
 fi
 
-# ---------------------------------------------------------------------------
-# Phase 6: Reset Hermes Profiles to Fail-Closed Templates & Purge Residuals
-# ---------------------------------------------------------------------------
-SAFE_WS="${REPO_ROOT}/templates"
 
-for prof in cyberzro-lead cyberzro-red cyberzro-blue cyberzro-purple-critic; do
-  PDIR="${HOME}/.hermes/profiles/${prof}"
-  if [[ -d "$PDIR" ]]; then
-    # Reset config.yaml to fail-closed template workspace
-    if [[ -f "${PDIR}/config.yaml" ]]; then
-      python3 - "${PDIR}/config.yaml" "$SAFE_WS" << 'PY'
-import os
-import re
-import stat
-import sys
-from pathlib import Path
-
-cfg_path = Path(sys.argv[1])
-safe_ws = sys.argv[2]
-raw = cfg_path.read_text(encoding="utf-8")
-raw = re.sub(r'(CYBERZRO_WORKSPACE_DIR:\s*)"[^"]*"', rf'\1"{safe_ws}"', raw)
-raw = re.sub(r'"[^"]+:/workspace:rw"', f'"{safe_ws}:/workspace:rw"', raw)
-cfg_path.write_text(raw, encoding="utf-8")
-os.chmod(cfg_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-    fi
-
-    # Purge residual credential artifacts & active-client.json
-    rm -f "${PDIR}/active-client.json" "${PDIR}/.env.bak"
-    find "$PDIR" -maxdepth 2 \( \
-      -name "*.env.bak*" -o \
-      -name "*request_dump*" -o \
-      -name "*pre_update*" \
-    \) -exec rm -rf {} +
-  fi
-done
-
-# ---------------------------------------------------------------------------
-# Phase 7: Reset Claude, Gemini, Antigravity & Codex to Fail-Closed Templates
-# ---------------------------------------------------------------------------
-python3 - "$HOME" "$REPO_ROOT" "$SAFE_WS" << 'PY'
-import json
-import re
-import sys
-from pathlib import Path
-
-home = Path(sys.argv[1])
-repo_root = Path(sys.argv[2])
-safe_ws = str(Path(sys.argv[3]))
-
-json_targets = [
-    home / ".config" / "Claude" / "claude_desktop_config.json",
-    home / ".claude.json",
-    home / ".gemini" / "settings.json",
-    repo_root / ".agents" / "mcp_config.json",
-]
-
-for cfg in json_targets:
-    if not cfg.exists():
-        continue
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    mcp = data.get("mcpServers", {})
-    if "cyberzro-ledger" in mcp:
-        mcp["cyberzro-ledger"].setdefault("env", {})["CYBERZRO_WORKSPACE_DIR"] = safe_ws
-    cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-codex_cfg = home / ".codex" / "config.toml"
-if codex_cfg.exists():
-    raw = codex_cfg.read_text(encoding="utf-8")
-    updated = re.sub(
-        r'(CYBERZRO_WORKSPACE_DIR\s*=\s*)"[^"]*"',
-        rf'\1"{safe_ws}"',
-        raw,
-    )
-    codex_cfg.write_text(updated, encoding="utf-8")
-PY
-
-echo "[APPLIED] Deactivated and archived client '${CLIENT_SLUG}'"
+echo "PARTIAL: Workload stop and network isolation require independent confirmation." >&2
+echo "Audit provenance and closeout remain pending. Existing logs, volumes and profiles are retained." >&2
+exit 4
 ```
 
 ---

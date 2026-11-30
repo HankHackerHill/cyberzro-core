@@ -1,11 +1,13 @@
 # CyberZRO v5.0 Autonomous Cyber Command Center — Complete Repository & Code Review Document
 
 - **Target Repository:** `https://github.com/HankHackerHill/cyberzro-core.git`
-- **Verification Suite:** `15 passed` (`test_client_lifecycle.py`, `test_mcpwn_scope_proxy.py`, `test_custom_forks_and_foundry.py`)
+> **Source review only.** This document contains historical and proposed source examples. Each security change needs independent validation before deployment. The previous distribution archives have been retired.
 
 ---
 
-## Table of Contents & Complete File Inventory
+## Original release inventory
+
+Line counts, byte sizes and descriptions in this table describe the archived baseline. The revised examples below include disabled operations.
 
 | # | File Path | Language | Lines | Bytes | Description |
 |---|---|---|---:|---:|---|
@@ -48,150 +50,9 @@
 
 ```bash
 #!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO 1-Shot Installer for Claude Code, Codex, Gemini, Qwen, ZCode & Hermes
-# Repository: https://github.com/HankHackerHill/cyberzro-core.git
-# ==============================================================================
-set -euo pipefail
-
-REPO_URL="${CYBERZRO_REPO_URL:-https://github.com/HankHackerHill/cyberzro-core.git}"
-TARGET_DIR="${CYBERZRO_DIR:-$HOME/cyberzro-core}"
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-
-echo "[1/5] Preparing CyberZRO repository at: $TARGET_DIR"
-if [[ -d "$TARGET_DIR/.git" ]]; then
-  echo "  -> Existing git repo detected at $TARGET_DIR"
-  git -C "$TARGET_DIR" pull --ff-only origin main 2>/dev/null || true
-elif [[ -f "$HOME/cyberzro-core-main.bundle" ]]; then
-  echo "  -> Cloning from local bundle $HOME/cyberzro-core-main.bundle"
-  git clone "$HOME/cyberzro-core-main.bundle" "$TARGET_DIR"
-  git -C "$TARGET_DIR" remote set-url origin "$REPO_URL" || true
-else
-  echo "  -> Cloning from $REPO_URL"
-  git clone "$REPO_URL" "$TARGET_DIR"
-fi
-
-echo "[2/5] Installing instructions into Claude Code, Codex, Gemini, Qwen, and ZCode"
-mkdir -p \
-  "$HOME/.claude" \
-  "$HOME/.config/Claude" \
-  "$HOME/.codex" \
-  "$HOME/.gemini" \
-  "$HOME/.qwen" \
-  "$HOME/.zcode" \
-  "$HOME/.local/bin"
-
-for pair in \
-  "CLAUDE.md:$HOME/.claude/CLAUDE.md" \
-  "AGENTS.md:$HOME/.codex/AGENTS.md" \
-  "GEMINI.md:$HOME/.gemini/GEMINI.md" \
-  "QWEN.md:$HOME/.qwen/QWEN.md" \
-  "ZCODE.md:$HOME/.zcode/ZCODE.md"; do
-  src="$TARGET_DIR/${pair%%:*}"
-  dst="${pair#*:}"
-  if [[ -f "$src" ]]; then
-    if [[ -f "$dst" ]]; then
-      cp -p "$dst" "${dst}.bak.${STAMP}"
-    fi
-    cp "$src" "$dst"
-    chmod 600 "$dst"
-    echo "  -> Installed $dst"
-  fi
-done
-
-echo "[3/5] Wiring cyberzro-ledger MCP server into Claude Code (~/.claude.json) & Codex (~/.codex/config.toml)"
-python3 - "$TARGET_DIR" "$STAMP" <<'PY'
-import json
-import os
-import pathlib
-import re
-import shutil
-import sys
-
-repo_root = pathlib.Path(sys.argv[1]).resolve()
-stamp = sys.argv[2]
-home = pathlib.Path.home()
-
-server_py = str(repo_root / "harnesses" / "scope-gatekeeper-mcp" / "server.py")
-schema_dir = str(repo_root / "schemas")
-workspace_dir = str(repo_root / "templates")
-
-mcp_entry = {
-    "command": "python3",
-    "args": [server_py],
-    "env": {
-        "CYBERZRO_SCHEMA_DIR": schema_dir,
-        "CYBERZRO_WORKSPACE_DIR": workspace_dir,
-    },
-}
-
-# 1. Update Claude Code (~/.claude.json) and Claude Desktop (~/.config/Claude/claude_desktop_config.json)
-for cfg_path in [
-    home / ".claude.json",
-    home / ".config" / "Claude" / "claude_desktop_config.json",
-]:
-    cfg_path.parent.mkdir(parents=True, exist_ok=True)
-    data = {}
-    if cfg_path.exists():
-        shutil.copy2(cfg_path, f"{cfg_path}.bak.{stamp}")
-        try:
-            data = json.loads(cfg_path.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
-    data.setdefault("mcpServers", {})
-    data["mcpServers"]["cyberzro-ledger"] = mcp_entry
-    tmp = cfg_path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    tmp.replace(cfg_path)
-    print(f"  -> Wired cyberzro-ledger in {cfg_path}")
-
-# 2. Update Codex (~/.codex/config.toml)
-codex_cfg = home / ".codex" / "config.toml"
-existing_toml = ""
-if codex_cfg.exists():
-    shutil.copy2(codex_cfg, f"{codex_cfg}.bak.{stamp}")
-    existing_toml = codex_cfg.read_text(encoding="utf-8")
-
-existing_toml = re.sub(
-    r"(?ms)^\[mcp_servers\.cyberzro-ledger(?:\.env)?\]\n.*?(?=^\[|\Z)",
-    "",
-    existing_toml,
-).rstrip()
-
-codex_block = (
-    f"\n\n[mcp_servers.cyberzro-ledger]\n"
-    f'command = "python3"\n'
-    f'args = ["{server_py}"]\n\n'
-    f"[mcp_servers.cyberzro-ledger.env]\n"
-    f'CYBERZRO_SCHEMA_DIR = "{schema_dir}"\n'
-    f'CYBERZRO_WORKSPACE_DIR = "{workspace_dir}"\n'
-)
-codex_tmp = codex_cfg.with_suffix(".tmp")
-codex_tmp.write_text((existing_toml + codex_block).lstrip() + "\n", encoding="utf-8")
-os.chmod(codex_tmp, 0o600)
-codex_tmp.replace(codex_cfg)
-print(f"  -> Wired cyberzro-ledger in {codex_cfg}")
-PY
-
-echo "[4/5] Linking CyberZRO CLI tools into ~/.local/bin and syncing skills"
-ln -sf "$TARGET_DIR/harnesses/cyberzro-code/cyberzro_code_cli.py" "$HOME/.local/bin/cyberzro-code"
-ln -sf "$TARGET_DIR/scripts/activate-client.sh" "$HOME/.local/bin/cyberzro-activate"
-ln -sf "$TARGET_DIR/scripts/deactivate-client.sh" "$HOME/.local/bin/cyberzro-deactivate"
-ln -sf "$TARGET_DIR/scripts/cyberzro-doctor.py" "$HOME/.local/bin/cyberzro-doctor"
-ln -sf "$TARGET_DIR/infra/local-llm-foundry/train_cyberzro_foundry.py" "$HOME/.local/bin/cyberzro-foundry"
-
-if [[ -d "$TARGET_DIR/.agents/skills" ]]; then
-  mkdir -p "$HOME/.claude/skills" "$HOME/.codex/skills"
-  cp -r "$TARGET_DIR/.agents/skills/"* "$HOME/.claude/skills/" 2>/dev/null || true
-  cp -r "$TARGET_DIR/.agents/skills/"* "$HOME/.codex/skills/" 2>/dev/null || true
-fi
-
-echo "[5/5] Running verification check"
-python3 "$TARGET_DIR/scripts/cyberzro-doctor.py" || true
-echo "=============================================================================="
-echo "CyberZRO installation complete for Claude Code and Codex."
-echo "=============================================================================="
+# Historical distribution retired pending an authenticated release.
+printf '%s\n' 'Installation disabled. Consult the public repository security review.' >&2
+exit 78
 ```
 
 ---
@@ -201,18 +62,7 @@ echo "==========================================================================
 
 ```bash
 #!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Client Activation Lifecycle Script (activate-client.sh)
-# Phases 1-7:
-#   1. Input, Regex, Bridge, Port & Draft 2020-12 Scope Validation
-#   2. Workspace Provisioning (0700), scope.json (0600) & engagement-state.json
-#   3. Parrot Offensive VM Scope Deploy & Managed ~/.ssh/config Rewrite (0600)
-#   4. nftables Priority -10 Egress Firewall Generation (0600)
-#   5. Hermes 4-Profile Separation of Duties Wiring (only cyberzro-red gets parrot-mcp)
-#   6. Claude, Gemini, Antigravity & Codex Atomic Config Updates + .bak.<TS>
-#   7. Rakazo Tier 2 Container Stack Secret Regeneration & Zero-Egress Override
-# Defaults to --dry-run (zero mutations) unless --apply is explicitly passed.
-# ==============================================================================
+# Validate an engagement fixture in dry-run mode. Live activation is suspended.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -329,306 +179,8 @@ if (( APPLY == 0 )); then
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Phase 2: Workspace & Engagement State Ledger Initialization
-# ---------------------------------------------------------------------------
-CLIENT_DIR="${ENGAGEMENTS_ROOT}/${CLIENT_SLUG}"
-WS_DIR="${CLIENT_DIR}/workspace"
-mkdir -p "$CLIENT_DIR" "$WS_DIR"
-chmod 0700 "$CLIENT_DIR" "$WS_DIR"
-
-cp "$SCOPE_PATH" "${WS_DIR}/scope.json"
-chmod 0600 "${WS_DIR}/scope.json"
-
-python3 - "$REPO_ROOT" "$WS_DIR" << 'PY'
-import hashlib
-import json
-import os
-import stat
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-from jsonschema import Draft202012Validator, FormatChecker
-
-repo_root = Path(sys.argv[1])
-ws_dir = Path(sys.argv[2])
-scope_file = ws_dir / "scope.json"
-scope_bytes = scope_file.read_bytes()
-scope_sha = hashlib.sha256(scope_bytes).hexdigest()
-scope = json.loads(scope_bytes.decode("utf-8"))
-
-state = {
-    "schema_version": "1.0.0",
-    "engagement_id": scope["engagement_id"],
-    "client_slug": scope["client_slug"],
-    "scope_sha256": scope_sha,
-    "activated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "phase": "INITIALIZED",
-    "findings": [],
-    "deconfliction_events": [],
-}
-state_schema = json.loads((repo_root / "schemas" / "engagement-state.schema.json").read_text(encoding="utf-8"))
-Draft202012Validator(state_schema, format_checker=FormatChecker()).validate(state)
-
-state_path = ws_dir / "engagement-state.json"
-state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-os.chmod(state_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-
-# ---------------------------------------------------------------------------
-# Phase 3: VM Scope Deployment & Atomic ~/.ssh/config Update
-# ---------------------------------------------------------------------------
-if (( SKIP_VM == 0 )) && [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json"
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mkdir -p /etc/cyberzro && sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json"
-
-  SSH_DIR="${HOME}/.ssh"
-  SSH_CFG="${SSH_DIR}/config"
-  mkdir -p "$SSH_DIR"
-  chmod 0700 "$SSH_DIR"
-  if [[ -f "$SSH_CFG" ]]; then
-    cp -p "$SSH_CFG" "${SSH_CFG}.bak.${TS}"
-  else
-    touch "$SSH_CFG"
-  fi
-
-  python3 - "$SSH_CFG" "$VM_IP" << 'PY'
-import os
-import re
-import stat
-import sys
-from pathlib import Path
-
-ssh_cfg = Path(sys.argv[1])
-vm_ip = sys.argv[2]
-raw = ssh_cfg.read_text(encoding="utf-8") if ssh_cfg.exists() else ""
-
-# 1. Strip any previous managed CYBERZRO-ACTIVE-PARROT block
-raw = re.sub(
-    r"# BEGIN CYBERZRO-ACTIVE-PARROT\n.*?# END CYBERZRO-ACTIVE-PARROT\n?",
-    "",
-    raw,
-    flags=re.DOTALL,
-)
-
-# 2. Strip any legacy unmanaged "Host parrot-mcp" stanza while preserving other Host stanzas
-lines = raw.splitlines()
-cleaned: list[str] = []
-skip_stanza = False
-for line in lines:
-    stripped = line.strip()
-    if re.match(r"^Host\s+", stripped, flags=re.IGNORECASE):
-        hosts = stripped.split()[1:]
-        if hosts == ["parrot-mcp"]:
-            skip_stanza = True
-            continue
-        else:
-            skip_stanza = False
-    if not skip_stanza:
-        cleaned.append(line)
-
-base_text = "\n".join(cleaned).rstrip()
-managed_block = (
-    f"# BEGIN CYBERZRO-ACTIVE-PARROT\n"
-    f"Host parrot-mcp\n"
-    f"    HostName {vm_ip}\n"
-    f"    User mcp-runner\n"
-    f"    StrictHostKeyChecking accept-new\n"
-    f"# END CYBERZRO-ACTIVE-PARROT\n"
-)
-final_text = (base_text + "\n\n" + managed_block) if base_text else managed_block
-ssh_cfg.write_text(final_text, encoding="utf-8")
-os.chmod(ssh_cfg, stat.S_IRUSR | stat.S_IWUSR)
-PY
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 4: nftables Egress Ruleset Generation
-# ---------------------------------------------------------------------------
-EFF_IFACE="${VM_BRIDGE_IFACE:-virbr1}"
-EFF_SUBNET="${VM_BRIDGE_SUBNET:-192.168.122.0/24}"
-EFF_GW="${VM_GATEWAY_IP:-192.168.122.1}"
-
-python3 "${REPO_ROOT}/scripts/generate_egress_nft.py" \
-  --scope "${WS_DIR}/scope.json" \
-  --output "${CLIENT_DIR}/egress-vm.nft" \
-  --bridge-iface "$EFF_IFACE" \
-  --bridge-subnet "$EFF_SUBNET" \
-  --gateway-ip "$EFF_GW"
-chmod 0600 "${CLIENT_DIR}/egress-vm.nft"
-
-# ---------------------------------------------------------------------------
-# Phase 5: Hermes 4-Profile Separation of Duties Wiring
-# ---------------------------------------------------------------------------
-if (( SKIP_HERMES == 0 )); then
-  for prof in cyberzro-lead cyberzro-red cyberzro-blue cyberzro-purple-critic; do
-    hermes profile create "$prof" || true
-    PDIR="${HOME}/.hermes/profiles/${prof}"
-    mkdir -p "${PDIR}/skills"
-    chmod 0700 "$PDIR"
-
-    # Write SOUL.md
-    cat <<EOF > "${PDIR}/SOUL.md"
-# SOUL.md — ${prof}
-Active Client: ${CLIENT_SLUG}
-Workspace: ${WS_DIR}
-All actions are strictly bounded by scope.json and audited via cyberzro-ledger.
-EOF
-
-    # Symlink skills from repo_root/.agents/skills/*
-    if [[ -d "${REPO_ROOT}/.agents/skills" ]]; then
-      for sk in "${REPO_ROOT}/.agents/skills"/*; do
-        [[ -e "$sk" ]] || continue
-        sk_name="$(basename "$sk")"
-        ln -sfn "$sk" "${PDIR}/skills/${sk_name}"
-      done
-    fi
-
-    # Build config.yaml: ONLY cyberzro-red receives parrot-mcp
-    if [[ "$prof" == "cyberzro-red" ]]; then
-      HAS_PARROT="true"
-      PARROT_YAML=$(cat <<EOF
-  parrot-mcp:
-    command: "/usr/bin/ssh"
-    args: ["parrot-mcp"]
-EOF
-)
-    else
-      HAS_PARROT="false"
-      PARROT_YAML=""
-    fi
-
-    cat <<EOF > "${PDIR}/config.yaml"
-profile: "${prof}"
-llm:
-  provider: "openai-compatible"
-  base_url: "http://127.0.0.1:${LLM_PORT}/v1"
-  models:
-    default: "${LLM_MODEL}"
-    vision: "${LLM_VISION_MODEL}"
-    approval: "${LLM_APPROVAL_MODEL}"
-execution:
-  backend: docker
-  docker_volumes:
-    - "${WS_DIR}:/workspace:rw"
-mcp_servers:
-  cyberzro-ledger:
-    command: "/usr/bin/python3"
-    args: ["${REPO_ROOT}/harnesses/scope-gatekeeper-mcp/server.py"]
-    env:
-      CYBERZRO_SCHEMA_DIR: "${REPO_ROOT}/schemas"
-      CYBERZRO_WORKSPACE_DIR: "${WS_DIR}"
-${PARROT_YAML}
-EOF
-    chmod 0600 "${PDIR}/config.yaml"
-
-    cat <<EOF > "${PDIR}/active-client.json"
-{
-  "client_slug": "${CLIENT_SLUG}",
-  "workspace_dir": "${WS_DIR}",
-  "profile": "${prof}",
-  "has_parrot_mcp": ${HAS_PARROT},
-  "activated_at_utc": "${TS}"
-}
-EOF
-    chmod 0600 "${PDIR}/active-client.json"
-  done
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 6: Atomic AI Client Config Updates (Claude, Gemini, Antigravity, Codex)
-# ---------------------------------------------------------------------------
-if (( SKIP_AI_CLIENTS == 0 )); then
-  python3 - "$HOME" "$REPO_ROOT" "$WS_DIR" "$TS" << 'PY'
-import json
-import re
-import shutil
-import sys
-from pathlib import Path
-
-home = Path(sys.argv[1])
-repo_root = Path(sys.argv[2])
-ws_dir = str(Path(sys.argv[3]))
-ts = sys.argv[4]
-
-json_targets = [
-    home / ".config" / "Claude" / "claude_desktop_config.json",
-    home / ".claude.json",
-    home / ".gemini" / "settings.json",
-    repo_root / ".agents" / "mcp_config.json",
-]
-
-for cfg in json_targets:
-    if not cfg.exists():
-        continue
-    shutil.copy2(cfg, cfg.parent / f"{cfg.name}.bak.{ts}")
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    mcp = data.setdefault("mcpServers", {})
-    ledger = mcp.setdefault(
-        "cyberzro-ledger",
-        {
-            "command": "/usr/bin/python3",
-            "args": [str(repo_root / "harnesses" / "scope-gatekeeper-mcp" / "server.py")],
-            "env": {},
-        },
-    )
-    env = ledger.setdefault("env", {})
-    env["CYBERZRO_SCHEMA_DIR"] = str(repo_root / "schemas")
-    env["CYBERZRO_WORKSPACE_DIR"] = ws_dir
-    cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-codex_cfg = home / ".codex" / "config.toml"
-if codex_cfg.exists():
-    shutil.copy2(codex_cfg, codex_cfg.parent / f"{codex_cfg.name}.bak.{ts}")
-    raw = codex_cfg.read_text(encoding="utf-8")
-    updated = re.sub(
-        r'(CYBERZRO_WORKSPACE_DIR\s*=\s*)"[^"]*"',
-        rf'\1"{ws_dir}"',
-        raw,
-    )
-    codex_cfg.write_text(updated, encoding="utf-8")
-PY
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 7: Rakazo Tier 2 Container Stack Isolation & Secret Regeneration
-# ---------------------------------------------------------------------------
-if (( SKIP_RAKAZO == 0 )) && [[ -d "${ENGAGEMENTS_ROOT}/_template-rakazo" ]]; then
-  RAKAZO_DIR="${CLIENT_DIR}/rakazo"
-  rm -rf "$RAKAZO_DIR"
-  cp -r "${ENGAGEMENTS_ROOT}/_template-rakazo" "$RAKAZO_DIR"
-  rm -f "${RAKAZO_DIR}/.env"
-
-  (
-    cd "$RAKAZO_DIR"
-    ./install-images.sh --prepare-only
-  )
-
-  COMPOSE_SLUG="${CLIENT_SLUG//-/_}"
-  cat <<EOF >> "${RAKAZO_DIR}/.env"
-COMPOSE_PROJECT_NAME=cyberzro_${COMPOSE_SLUG}
-RAKAZO_MODEL_PROVIDER_ALLOWLIST=openai-compatible
-RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0
-RAKAZO_OPENAI_COMPAT_BASE_URL=http://host.docker.internal:${LLM_PORT}/v1
-RAKAZO_LOCAL_MODELS=${LLM_VISION_MODEL},${LLM_APPROVAL_MODEL}
-EOF
-  chmod 0600 "${RAKAZO_DIR}/.env"
-
-  cat <<EOF > "${RAKAZO_DIR}/docker-compose.override.yml"
-services:
-  api:
-    volumes:
-      - "${WS_DIR}:/cyberzro-workspace:rw"
-  worker:
-    volumes:
-      - "${WS_DIR}:/cyberzro-workspace:rw"
-EOF
-  chmod 0600 "${RAKAZO_DIR}/docker-compose.override.yml"
-fi
-
-echo "[APPLIED] Activated client '${CLIENT_SLUG}' in ${CLIENT_DIR}"
+echo "ERROR: Activation is disabled. No workload or network policy was started." >&2
+exit 3
 ```
 
 ---
@@ -637,262 +189,63 @@ echo "[APPLIED] Activated client '${CLIENT_SLUG}' in ${CLIENT_DIR}"
 **Purpose:** Client Closeout, SHA-256 Audit Chain Verification, Archive, Teardown & Reset
 
 ```bash
-#!/usr/bin/env bash
-# ==============================================================================
-# CyberZRO Client Deactivation & Closeout Lifecycle Script (deactivate-client.sh)
-# Phases:
-#   1. Input Validation & Dry-Run Check
-#   2. Pull VM Audit Log (/tmp/parrot-audit.jsonl) & Verify Both SHA-256 Hash Chains
-#      (Aborts non-zero with "AUDIT HASH TAMPER" before archiving/teardown if tampered)
-#   3. Trip Local & VM Kill Switch (kill_switch.active = true)
-#   4. Archive Workspace to _archives/<slug>-<TS>.tar.gz (0600) + .sha256 in 0700 dir
-#   5. Tear Down Rakazo Tier 2 Containers & Volumes (docker compose down -v)
-#   6. Reset All 4 Hermes Profiles to Fail-Closed Templates & Purge Residual Secrets
-#   7. Reset Claude, Gemini, Antigravity & Codex Configs to Fail-Closed Templates
-# Defaults to --dry-run (zero mutations) unless --apply is explicitly passed.
-# ==============================================================================
-set -euo pipefail
+#!/bin/bash
+# Local guidance only. Exit 0 is reserved for an explicitly identified preview,
+# 2 for invalid input, and 4 for an unconfirmed emergency containment request.
+set -eu
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${CYBERZRO_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
-ENGAGEMENTS_ROOT="${CYBERZRO_ENGAGEMENTS_ROOT:-${HOME}/cyberzro-engagements}"
-
-CLIENT_SLUG=""
-VM_IP=""
-VM_ADMIN="parrotadmin"
-APPLY=0
-
-while [[ $# -gt 0 ]]; do
+client=""
+mode=""
+while (( $# )); do
   case "$1" in
-    --client) CLIENT_SLUG="$2"; shift 2 ;;
-    --vm-ip) VM_IP="$2"; shift 2 ;;
-    --vm-admin) VM_ADMIN="$2"; shift 2 ;;
-    --dry-run) APPLY=0; shift ;;
-    --apply) APPLY=1; shift ;;
-    *) echo "ERROR: Unknown argument: $1" >&2; exit 2 ;;
+    --client|--vm-ip|--vm-admin|--quarantine-bridge)
+      if (( $# < 2 )) || [[ -z "$2" || "$2" == --* ]]; then
+        printf '%s\n' 'ERROR: Missing option value.' >&2
+        exit 2
+      fi
+      if [[ "$1" == --client ]]; then
+        if [[ -n "$client" || ! "$2" =~ ^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$ ]]; then
+          printf '%s\n' 'ERROR: Invalid or repeated --client.' >&2
+          exit 2
+        fi
+        client="$2"
+      fi
+      # Host, account and bridge values are accepted for CLI compatibility only.
+      shift 2
+      ;;
+    --apply|--dry-run)
+      if [[ -n "$mode" && "$mode" != "$1" ]]; then
+        printf '%s\n' 'ERROR: Select one mode.' >&2
+        exit 2
+      fi
+      mode="$1"
+      shift
+      ;;
+    *)
+      printf '%s\n' 'ERROR: Unknown option.' >&2
+      exit 2
+      ;;
   esac
 done
-
-if [[ -z "$CLIENT_SLUG" ]]; then
-  echo "ERROR: --client is required." >&2
+if [[ -z "$client" ]]; then
+  printf '%s\n' 'ERROR: --client is required.' >&2
   exit 2
 fi
 
-if [[ ! "$CLIENT_SLUG" =~ ^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$ ]]; then
-  echo "ERROR: Invalid --client slug '$CLIENT_SLUG'." >&2
-  exit 2
+if [[ "$mode" != --apply ]]; then
+  printf '[DRY-RUN] %s: preview only. Containment is unconfirmed.\n' "$client"
+else
+  printf '[INCOMPLETE] %s: containment is unconfirmed. No shutdown action was performed.\n' "$client" >&2
 fi
-
-CLIENT_DIR="${ENGAGEMENTS_ROOT}/${CLIENT_SLUG}"
-WS_DIR="${CLIENT_DIR}/workspace"
-
-if [[ ! -d "$WS_DIR" ]]; then
-  echo "ERROR: Client workspace does not exist: $WS_DIR" >&2
-  exit 2
+printf '%s\n' \
+  'Use the independently authenticated operator console and its trusted engagement-to-resource inventory to identify the correct resources, request isolation, and check its outcome.' \
+  'Record the operator, resource, UTC time, and independent confirmation. Escalate immediately through the verified response channel if isolation cannot be confirmed.' \
+  'Retain original logs, scopes, volumes, backups, and other evidence. Arrange acquisition using an independently identified custody location. This utility neither acquired nor authenticated evidence.' \
+  'Keep closeout and destructive cleanup on hold until authorized independent attestation covers origin, completeness, and containment.'
+if [[ "$mode" == --apply ]]; then
+  exit 4
 fi
-
-if (( APPLY == 0 )); then
-  echo "[DRY-RUN] Would deactivate client '${CLIENT_SLUG}'. Zero mutations performed."
-  exit 0
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 1: Pull VM Audit Log (if --vm-ip specified)
-# ---------------------------------------------------------------------------
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${VM_ADMIN}@${VM_IP}:/tmp/parrot-audit.jsonl" "${WS_DIR}/parrot-audit.jsonl" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 2: Verify SHA-256 Hash Chains on Local & VM Audit Logs (Fail-Closed)
-# ---------------------------------------------------------------------------
-python3 - "$WS_DIR" << 'PY'
-import hashlib
-import json
-import sys
-from pathlib import Path
-
-ws_dir = Path(sys.argv[1])
-
-def verify_chain(path: Path) -> int:
-    if not path.is_file():
-        return 0
-    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    prev = "0" * 64
-    count = 0
-    for idx, line in enumerate(lines, start=1):
-        entry = json.loads(line)
-        rec_prev = entry.get("prev_sha256")
-        rec_sha = entry.get("entry_sha256")
-        if rec_prev != prev:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (prev_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        body = {k: v for k, v in entry.items() if k != "entry_sha256"}
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        expected_sha = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
-        if rec_sha != expected_sha:
-            print(
-                f"ERROR: AUDIT HASH TAMPER detected in {path.name} at line {idx} (entry_sha256 mismatch).",
-                file=sys.stderr,
-            )
-            sys.exit(3)
-        prev = rec_sha
-        count += 1
-    return count
-
-for fname in ("audit.jsonl", "parrot-audit.jsonl"):
-    fpath = ws_dir / fname
-    if fpath.is_file():
-        n = verify_chain(fpath)
-        print(f"Verified {n} hash-chained audit entries in {fname}")
-PY
-
-# ---------------------------------------------------------------------------
-# Phase 3: Trip Local & VM Kill Switch (kill_switch.active = true)
-# ---------------------------------------------------------------------------
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-
-python3 - "${WS_DIR}/scope.json" "$TS" << 'PY'
-import json
-import os
-import stat
-import sys
-from pathlib import Path
-
-scope_path = Path(sys.argv[1])
-ts = sys.argv[2]
-if scope_path.is_file():
-    data = json.loads(scope_path.read_text(encoding="utf-8"))
-    ks = data.setdefault("kill_switch", {})
-    ks["active"] = True
-    ks["reason"] = f"Engagement deactivated at {ts}"
-    ks["updated_at_utc"] = ts
-    scope_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.chmod(scope_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-if [[ -n "$VM_IP" ]]; then
-  scp -q "${WS_DIR}/scope.json" "${VM_ADMIN}@${VM_IP}:/tmp/scope.json" || true
-  ssh "${VM_ADMIN}@${VM_IP}" "sudo mv /tmp/scope.json /etc/cyberzro/scope.json && sudo chmod 0644 /etc/cyberzro/scope.json" || true
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 4: Archive Workspace with Verified SHA-256 Digest
-# ---------------------------------------------------------------------------
-ARCHIVE_DIR="${ENGAGEMENTS_ROOT}/_archives"
-mkdir -p "$ARCHIVE_DIR"
-chmod 0700 "$ARCHIVE_DIR"
-
-TAR_PATH="${ARCHIVE_DIR}/${CLIENT_SLUG}-${TS}.tar.gz"
-tar -C "$CLIENT_DIR" -czf "$TAR_PATH" workspace
-chmod 0600 "$TAR_PATH"
-
-python3 - "$TAR_PATH" << 'PY'
-import hashlib
-import os
-import stat
-import sys
-from pathlib import Path
-
-tar_path = Path(sys.argv[1])
-digest = hashlib.sha256(tar_path.read_bytes()).hexdigest()
-sha_path = Path(f"{tar_path}.sha256")
-sha_path.write_text(f"{digest}  {tar_path.name}\n", encoding="utf-8")
-os.chmod(sha_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-
-# ---------------------------------------------------------------------------
-# Phase 5: Tear Down Rakazo Tier 2 Containers & Volumes
-# ---------------------------------------------------------------------------
-RAKAZO_DIR="${CLIENT_DIR}/rakazo"
-if [[ -d "$RAKAZO_DIR" ]]; then
-  (
-    cd "$RAKAZO_DIR"
-    docker compose -f docker-compose.images.yml -f docker-compose.override.yml down -v
-  )
-fi
-
-# ---------------------------------------------------------------------------
-# Phase 6: Reset Hermes Profiles to Fail-Closed Templates & Purge Residuals
-# ---------------------------------------------------------------------------
-SAFE_WS="${REPO_ROOT}/templates"
-
-for prof in cyberzro-lead cyberzro-red cyberzro-blue cyberzro-purple-critic; do
-  PDIR="${HOME}/.hermes/profiles/${prof}"
-  if [[ -d "$PDIR" ]]; then
-    # Reset config.yaml to fail-closed template workspace
-    if [[ -f "${PDIR}/config.yaml" ]]; then
-      python3 - "${PDIR}/config.yaml" "$SAFE_WS" << 'PY'
-import os
-import re
-import stat
-import sys
-from pathlib import Path
-
-cfg_path = Path(sys.argv[1])
-safe_ws = sys.argv[2]
-raw = cfg_path.read_text(encoding="utf-8")
-raw = re.sub(r'(CYBERZRO_WORKSPACE_DIR:\s*)"[^"]*"', rf'\1"{safe_ws}"', raw)
-raw = re.sub(r'"[^"]+:/workspace:rw"', f'"{safe_ws}:/workspace:rw"', raw)
-cfg_path.write_text(raw, encoding="utf-8")
-os.chmod(cfg_path, stat.S_IRUSR | stat.S_IWUSR)
-PY
-    fi
-
-    # Purge residual credential artifacts & active-client.json
-    rm -f "${PDIR}/active-client.json" "${PDIR}/.env.bak"
-    find "$PDIR" -maxdepth 2 \( \
-      -name "*.env.bak*" -o \
-      -name "*request_dump*" -o \
-      -name "*pre_update*" \
-    \) -exec rm -rf {} +
-  fi
-done
-
-# ---------------------------------------------------------------------------
-# Phase 7: Reset Claude, Gemini, Antigravity & Codex to Fail-Closed Templates
-# ---------------------------------------------------------------------------
-python3 - "$HOME" "$REPO_ROOT" "$SAFE_WS" << 'PY'
-import json
-import re
-import sys
-from pathlib import Path
-
-home = Path(sys.argv[1])
-repo_root = Path(sys.argv[2])
-safe_ws = str(Path(sys.argv[3]))
-
-json_targets = [
-    home / ".config" / "Claude" / "claude_desktop_config.json",
-    home / ".claude.json",
-    home / ".gemini" / "settings.json",
-    repo_root / ".agents" / "mcp_config.json",
-]
-
-for cfg in json_targets:
-    if not cfg.exists():
-        continue
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    mcp = data.get("mcpServers", {})
-    if "cyberzro-ledger" in mcp:
-        mcp["cyberzro-ledger"].setdefault("env", {})["CYBERZRO_WORKSPACE_DIR"] = safe_ws
-    cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-codex_cfg = home / ".codex" / "config.toml"
-if codex_cfg.exists():
-    raw = codex_cfg.read_text(encoding="utf-8")
-    updated = re.sub(
-        r'(CYBERZRO_WORKSPACE_DIR\s*=\s*)"[^"]*"',
-        rf'\1"{safe_ws}"',
-        raw,
-    )
-    codex_cfg.write_text(updated, encoding="utf-8")
-PY
-
-echo "[APPLIED] Deactivated and archived client '${CLIENT_SLUG}'"
+exit 0
 ```
 
 ---
@@ -902,17 +255,12 @@ echo "[APPLIED] Deactivated and archived client '${CLIENT_SLUG}'"
 
 ```python
 #!/usr/bin/env python3
-"""Generate deterministic nftables egress firewall ruleset from validated scope.json.
-
-Enforces priority -10 filter hooks, RFC1918 blocking, IPv6 egress blocking,
-host-inbound drop (CZ_DROP_IN_HOST), IPv6 forward drop (CZ_DROP_FWD_V6),
-exclusion CIDRs before allowed target CIDRs, and kill-switch lockdown mode.
-"""
+"""Generate a deny-all quarantine for the selected VM bridge."""
 
 from __future__ import annotations
 
 import argparse
-import ipaddress
+import re
 import json
 import os
 import stat
@@ -928,100 +276,27 @@ def generate_nft_ruleset(
     bridge_subnet: str = "192.168.122.0/24",
     gateway_ip: str = "192.168.122.1",
 ) -> str:
-    client_slug = scope["client_slug"]
-    table_slug = client_slug.replace("-", "_")
-    table_name = f"cyberzro_egress_{table_slug}"
-    kill_active = bool(scope.get("kill_switch", {}).get("active", True))
-
-    targets = scope.get("targets", {})
-    exclusions = scope.get("exclusions", {})
-    egress = scope.get("egress_policy", {})
-
-    allowed_cidrs = [str(ipaddress.ip_network(c, strict=False)) for c in targets.get("cidrs", [])]
-    excluded_cidrs = [
-        str(ipaddress.ip_network(c, strict=False)) for c in exclusions.get("cidrs", [])
-    ]
-    dns_servers = [str(ipaddress.ip_address(d)) for d in egress.get("allowed_dns_servers", ["9.9.9.9"])]
-    block_rfc1918 = bool(egress.get("block_rfc1918_default", True))
-    block_ipv6 = bool(egress.get("block_ipv6_egress", True))
-
-    lines: list[str] = [
-        "#!/usr/sbin/nft -f",
-        f"# CyberZRO Egress Firewall for client: {client_slug}",
-        f"# Engagement ID: {scope.get('engagement_id', 'UNKNOWN')}",
-    ]
-
-    if kill_active:
-        lines.append("# MODE: KILL-SWITCH LOCKDOWN PREVIEW (ZERO TARGET EGRESS PERMITTED)")
-    else:
-        lines.append("# MODE: ACTIVE SCOPED ENGAGEMENT")
-
-    lines.extend(
-        [
-            f"table inet {table_name} {{",
-            "    chain host_input_guard {",
-            "        type filter hook input priority -10; policy accept;",
-            f'        iifname "{bridge_iface}" ip saddr {bridge_subnet} ip daddr {gateway_ip} tcp dport 22 accept',
-            f'        iifname "{bridge_iface}" log prefix "CZ_DROP_IN_HOST " drop',
-            "    }",
-            "",
-            "    chain vm_forward_guard {",
-            "        type filter hook forward priority -10; policy accept;",
-            "        ct state established,related accept",
-        ]
-    )
-
-    if block_ipv6:
-        lines.append(
-            f'        iifname "{bridge_iface}" meta nfproto ipv6 log prefix "CZ_DROP_FWD_V6 " drop'
-        )
-
-    if kill_active:
-        lines.append(
-            f'        iifname "{bridge_iface}" log prefix "CZ_DROP_KILLSWITCH " drop'
-        )
-    else:
-        # 1. Explicit exclusion CIDRs dropped first
-        for ex in excluded_cidrs:
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {ex} log prefix "CZ_DROP_EXCLUDED " drop'
-            )
-
-        # 2. Allowed DNS servers (UDP/TCP 53)
-        if dns_servers:
-            dns_set = ", ".join(dns_servers)
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {{ {dns_set} }} udp dport 53 accept'
-            )
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {{ {dns_set} }} tcp dport 53 accept'
-            )
-
-        # 3. Explicitly scoped target CIDRs
-        for cidr in allowed_cidrs:
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {cidr} accept'
-            )
-
-        # 4. Block RFC1918 lateral movement by default
-        if block_rfc1918:
-            lines.append(
-                f'        iifname "{bridge_iface}" ip daddr {{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }} log prefix "CZ_DROP_RFC1918 " drop'
-            )
-
-        # 5. Default deny all remaining VM forward egress
-        lines.append(
-            f'        iifname "{bridge_iface}" log prefix "CZ_DROP_OUT_OF_SCOPE " drop'
-        )
-
-    lines.extend(
-        [
-            "    }",
-            "}",
-            "",
-        ]
-    )
-    return "\n".join(lines)
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", bridge_iface):
+        raise ValueError("Invalid bridge interface")
+    # This generator offers quarantine only. Scope allowlists and conntrack state
+    # cannot create an exception for traffic involving this VM bridge.
+    return "\n".join([
+        f"table inet cz_quarantine_{bridge_iface.encode('ascii').hex()} {{",
+        "    chain vm_input {",
+        "        type filter hook input priority -30; policy accept;",
+        f'        iifname "{bridge_iface}" drop',
+        "    }",
+        "    chain vm_output {",
+        "        type filter hook output priority -30; policy accept;",
+        f'        oifname "{bridge_iface}" drop',
+        "    }",
+        "    chain vm_forward {",
+        "        type filter hook forward priority -30; policy accept;",
+        f'        iifname "{bridge_iface}" drop',
+        f'        oifname "{bridge_iface}" drop',
+        "    }",
+        "}", "",
+    ])
 
 
 def main() -> int:
@@ -1064,7 +339,7 @@ if __name__ == "__main__":
 
 Verifies:
 1. All 7 AI Agent Harnesses & Personas installed with 0600/0644 permissions (Claude Code, Codex, Gemini, Qwen-Code, ZCode, Antigravity, Omnibus).
-2. All 4 Hermes Profiles (cyberzro-lead, cyberzro-red, cyberzro-blue, cyberzro-purple-critic) configured with separation of duties (only cyberzro-red has parrot-mcp) and symlinked skills.
+2. All 4 Hermes Profiles (cyberzro-lead, cyberzro-red, cyberzro-blue, cyberzro-purple-critic) configured with separation of duties (no direct MCP transport) and symlinked skills.
 3. Draft 2020-12 JSON Schemas (scope.schema.json, engagement-state.schema.json) and Fail-Closed Templates (kill_switch.active == true).
 4. Command Center CLI Binaries (cyberzro-code, cyberzro-activate, cyberzro-deactivate, cyberzro-foundry, hermes).
 5. Custom Forks & Private Local AI Foundry (cyberzro-code airgap enforcement, CyberZRO-Diaspora clearance aspects, Ludwig/PyG GNN engine).
@@ -1130,10 +405,9 @@ def main() -> int:
         skill_link = pdir / "skills" / "roe-scope-compiler"
         exists = cfg_file.is_file() and soul_file.is_file() and skill_link.is_symlink()
         cfg_text = cfg_file.read_text(encoding="utf-8") if cfg_file.is_file() else ""
-        has_parrot = "parrot-mcp:" in cfg_text
-        expected_parrot = prof == "cyberzro-red"
+        has_parrot = "parrot-mcp" in cfg_text.casefold()
         mode_ok = cfg_file.is_file() and stat.S_IMODE(cfg_file.stat().st_mode) == 0o600
-        ok = exists and (has_parrot == expected_parrot) and mode_ok
+        ok = exists and not has_parrot and mode_ok
         all_ok &= check_item(
             f"Hermes Profile: {prof}",
             ok,
@@ -1229,30 +503,115 @@ if __name__ == "__main__":
 
 ```python
 #!/usr/bin/env python3
-"""CyberZRO Inline Scope Gatekeeper & Tamper-Evident Audit Ledger MCP Server.
+"""Offline reference for CyberZRO scope-policy decisions and local audit bookkeeping.
 
-Enforces Draft 2020-12 scope.json validation, kill-switch lockdown, UTC time windows,
-CIDR/FQDN/URL target allowlisting, exclusion precedence, and SHA-256 hash-chained
-audit logging (audit.jsonl).
+The public standard-input service is retired. A workspace hash chain can record
+cooperating writes, but it cannot establish the origin or completeness of evidence.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import ipaddress
 import json
 import os
 import re
+import stat
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator, FormatChecker
 
 WEEKDAYS_UTC = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 SHELL_METACHAR_RE = re.compile(r"[;&|`$<>\\\n\r]")
+
+
+def _http_scope_parts(value: str) -> tuple[str, str, int, str]:
+    """Parse the narrow, unambiguous URL grammar accepted by this policy."""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._~:/-]+", value):
+        raise ValueError("Unsupported URL characters")
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("An absolute HTTP(S) URL is required")
+    host = parsed.hostname or ""
+    labels = host.split(".")
+    if (len(host) > 253 or len(labels) < 2 or not labels[-1][:1].isalpha()
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)):
+        raise ValueError("An ASCII DNS name is required")
+    if parsed.netloc.endswith(":"):
+        raise ValueError("Empty port")
+    port = parsed.port
+    if port == 0:
+        raise ValueError("Invalid port")
+    path = parsed.path or "/"
+    if (not re.fullmatch(r"/[A-Za-z0-9._~/-]*", path) or "//" in path
+            or any(part in {".", ".."} for part in path.split("/"))):
+        raise ValueError("Ambiguous path")
+    return parsed.scheme, host, (443 if parsed.scheme == "https" else 80) if port is None else port, path
+
+
+def _scope_url_match(candidate, rule, *, exclusion=False):
+    if candidate[:3] != rule[:3]:
+        return False
+    path = candidate[3]
+    prefix = rule[3].rstrip("/")
+    if exclusion:
+        return path.lower().startswith(prefix.lower())
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def _url_denial(target, targets, exclusions):
+    try:
+        candidate = _http_scope_parts(target)
+        excluded_urls = [_http_scope_parts(u) for u in exclusions.get("url_prefixes", [])]
+        allowed_urls = [_http_scope_parts(u) for u in targets.get("urls", [])]
+    except (TypeError, ValueError):
+        return "Malformed or unsupported URL in request or scope"
+    host = candidate[1]
+    if host in {n.lower().rstrip(".") for n in exclusions.get("fqdns", [])}:
+        return "URL host is excluded"
+    if any(_scope_url_match(candidate, rule, exclusion=True) for rule in excluded_urls):
+        return "URL path is excluded"
+    if any(_scope_url_match(candidate, rule) for rule in allowed_urls):
+        return None
+    if (candidate[2] == (443 if candidate[0] == "https" else 80)
+            and host in {n.lower() for n in targets.get("fqdns", [])}):
+        return None
+    return "URL origin or path is outside the authorized scope"
+
+
+def _operator_scope_digest() -> str:
+    """Read an independent digest from a fixed, system-managed read-only file."""
+    if os.geteuid() == 0:
+        raise PermissionError("A workload gatekeeper must run without root identity")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    parent = os.open("/", flags | os.O_DIRECTORY)
+    try:
+        for component in ("etc", "cyberzro"):
+            child = os.open(component, flags | os.O_DIRECTORY, dir_fd=parent)
+            os.close(parent)
+            parent = child
+            directory = os.fstat(parent)
+            if directory.st_uid != 0 or directory.st_mode & 0o022:
+                raise PermissionError("Scope trust directory is not operator-controlled")
+        anchor = os.open("scope.sha256", flags | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            info = os.fstat(anchor)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                    or not os.fstatvfs(anchor).f_flag & os.ST_RDONLY):
+                raise PermissionError("Scope trust anchor is not on an operator-controlled read-only filesystem")
+            digest = os.read(anchor, 66)
+        finally:
+            os.close(anchor)
+    finally:
+        os.close(parent)
+    if not re.fullmatch(rb"[a-f0-9]{64}\n?", digest):
+        raise PermissionError("Invalid operator scope digest")
+    return digest[:64].decode("ascii")
 
 
 class ScopeGatekeeper:
@@ -1269,33 +628,54 @@ class ScopeGatekeeper:
     def load_and_validate_scope(self) -> dict[str, Any]:
         if not self.scope_path.is_file():
             raise PermissionError(f"Scope file missing: {self.scope_path}")
-        scope = json.loads(self.scope_path.read_text(encoding="utf-8"))
+        expected = _operator_scope_digest()
+        policy_fd = os.open(self.scope_path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(policy_fd, "rb") as policy:
+            if not stat.S_ISREG(os.fstat(policy.fileno()).st_mode):
+                raise PermissionError("Invalid scope file type")
+            content = policy.read(1024 * 1024 + 1)
+        if len(content) > 1024 * 1024 or hashlib.sha256(content).hexdigest() != expected:
+            raise PermissionError("Workspace scope does not match the independent operator digest")
+        scope = json.loads(content.decode("utf-8"))
         self.validator.validate(scope)
         return scope
 
     def _append_audit(self, event: dict[str, Any]) -> str:
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
-        prev = "0" * 64
-        if self.audit_path.is_file():
+        with self.audit_path.open("a+", encoding="utf-8") as fh:
+            # Multiple MCP clients run independent gatekeeper processes against
+            # one ledger. Lock the complete tail-read/hash/append transaction so
+            # two valid events cannot fork the chain from the same predecessor.
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            fh.seek(0)
             lines = [
                 ln.strip()
-                for ln in self.audit_path.read_text(encoding="utf-8").splitlines()
+                for ln in fh
                 if ln.strip()
             ]
+            prev = "0" * 64
             if lines:
                 last_entry = json.loads(lines[-1])
                 prev = last_entry["entry_sha256"]
 
-        body = dict(event)
-        body.setdefault("timestamp_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        body["prev_sha256"] = prev
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        digest = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
-        entry = dict(body)
-        entry["entry_sha256"] = digest
-        line = json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        with self.audit_path.open("a", encoding="utf-8") as fh:
+            body = dict(event)
+            body.setdefault(
+                "timestamp_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            )
+            body["prev_sha256"] = prev
+            canonical = json.dumps(
+                body, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            )
+            digest = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
+            entry = dict(body)
+            entry["entry_sha256"] = digest
+            line = json.dumps(
+                entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            )
+            fh.seek(0, os.SEEK_END)
             fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
         return digest
 
     def _check_time_window(self, scope: dict[str, Any], now: datetime) -> tuple[bool, str]:
@@ -1317,9 +697,14 @@ class ScopeGatekeeper:
         target: str,
         *,
         action: str = "passive_osint",
-        tier: str = "tier1_hermes",
+        tier: str | None = None,
         now: datetime | None = None,
     ) -> dict[str, Any]:
+        if tier is not None:
+            reason = "Requests cannot choose an authorization tier"
+            digest = self._append_audit({"event_type": "check_target", "target": target, "action": action,
+                                         "decision": "DENY", "reason": reason})
+            return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
         now_utc = now or datetime.now(timezone.utc)
         try:
             scope = self.load_and_validate_scope()
@@ -1396,8 +781,8 @@ class ScopeGatekeeper:
             )
             return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
 
-        if action not in allowed_actions.get(tier, []):
-            reason = f"Action '{action}' not permitted for tier '{tier}'"
+        if action not in allowed_actions.get("tier1_hermes", []):
+            reason = f"Action '{action}' not permitted for the fixed low-privilege tier"
             digest = self._append_audit(
                 {
                     "event_type": "check_target",
@@ -1413,67 +798,14 @@ class ScopeGatekeeper:
         exclusions = scope.get("exclusions", {})
         targets = scope.get("targets", {})
 
-        # URL check
+        # URL policy is terminal: malformed URLs never fall through to DNS matching.
         if "://" in target:
-            parsed = urlparse(target)
-            host = (parsed.hostname or "").lower()
-            for ex_pref in exclusions.get("url_prefixes", []):
-                if target.lower().startswith(ex_pref.lower()):
-                    reason = f"URL matches excluded prefix '{ex_pref}'"
-                    digest = self._append_audit(
-                        {
-                            "event_type": "check_target",
-                            "target": target,
-                            "action": action,
-                            "decision": "DENY",
-                            "reason": reason,
-                        }
-                    )
-                    return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
-            if host in [f.lower() for f in exclusions.get("fqdns", [])]:
-                reason = f"URL host '{host}' is in exclusions.fqdns"
-                digest = self._append_audit(
-                    {
-                        "event_type": "check_target",
-                        "target": target,
-                        "action": action,
-                        "decision": "DENY",
-                        "reason": reason,
-                    }
-                )
-                return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
-
-            url_allowed = any(
-                target.lower().startswith(u.lower()) for u in targets.get("urls", [])
-            ) or host in [f.lower() for f in targets.get("fqdns", [])]
-            if not url_allowed:
-                reason = f"URL '{target}' is not in scope targets"
-                digest = self._append_audit(
-                    {
-                        "event_type": "check_target",
-                        "target": target,
-                        "action": action,
-                        "decision": "DENY",
-                        "reason": reason,
-                    }
-                )
-                return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
-
-            digest = self._append_audit(
-                {
-                    "event_type": "check_target",
-                    "target": target,
-                    "action": action,
-                    "decision": "ALLOW",
-                    "reason": "URL authorized in scope",
-                }
-            )
-            return {
-                "allowed": True,
-                "decision": "ALLOW",
-                "reason": "URL authorized in scope",
-                "audit_sha256": digest,
-            }
+            reason = _url_denial(target, targets, exclusions)
+            decision = "DENY" if reason else "ALLOW"
+            message = reason or "URL authorized in scope"
+            digest = self._append_audit({"event_type": "check_target", "target": target,
+                                         "action": action, "decision": decision, "reason": message})
+            return {"allowed": reason is None, "decision": decision, "reason": message, "audit_sha256": digest}
 
         # IP / CIDR check
         try:
@@ -1527,6 +859,11 @@ class ScopeGatekeeper:
             pass
 
         # FQDN check
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", target):
+            reason = "Unsupported bare target syntax"
+            digest = self._append_audit({"event_type": "check_target", "target": target,
+                                         "action": action, "decision": "DENY", "reason": reason})
+            return {"allowed": False, "decision": "DENY", "reason": reason, "audit_sha256": digest}
         fqdn = target.lower().strip(".")
         if fqdn in [f.lower().strip(".") for f in exclusions.get("fqdns", [])]:
             reason = f"FQDN '{fqdn}' is explicitly excluded"
@@ -1577,77 +914,14 @@ class ScopeGatekeeper:
 
 
 def verify_audit_chain(audit_path: Path) -> int:
-    """Verify SHA-256 hash chain integrity of an audit.jsonl file. Raises ValueError on tamper."""
-    if not audit_path.is_file():
-        return 0
-    lines = [
-        ln.strip() for ln in audit_path.read_text(encoding="utf-8").splitlines() if ln.strip()
-    ]
-    prev = "0" * 64
-    count = 0
-    for idx, line in enumerate(lines, start=1):
-        entry = json.loads(line)
-        recorded_prev = entry.get("prev_sha256")
-        recorded_digest = entry.get("entry_sha256")
-        if recorded_prev != prev:
-            raise ValueError(
-                f"AUDIT HASH TAMPER at line {idx} in {audit_path.name}: prev_sha256 mismatch"
-            )
-        body = {k: v for k, v in entry.items() if k != "entry_sha256"}
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        expected_digest = hashlib.sha256(f"{prev}:{canonical}".encode("utf-8")).hexdigest()
-        if recorded_digest != expected_digest:
-            raise ValueError(
-                f"AUDIT HASH TAMPER at line {idx} in {audit_path.name}: entry_sha256 mismatch"
-            )
-        prev = recorded_digest
-        count += 1
-    return count
+    """Fail closed until independent evidence of ledger authenticity is available."""
+    raise ValueError("Audit authenticity is unverified: an independent trusted ledger commitment is required")
 
 
 def main() -> int:
-    schema_dir = Path(
-        os.environ.get(
-            "CYBERZRO_SCHEMA_DIR", str(Path(__file__).resolve().parents[2] / "schemas")
-        )
-    )
-    workspace_dir = Path(
-        os.environ.get(
-            "CYBERZRO_WORKSPACE_DIR", str(Path(__file__).resolve().parents[2] / "templates")
-        )
-    )
-    gatekeeper = ScopeGatekeeper(schema_dir=schema_dir, workspace_dir=workspace_dir)
-
-    for raw_line in sys.stdin:
-        raw_line = raw_line.strip()
-        if not raw_line:
-            continue
-        req = json.loads(raw_line)
-        req_id = req.get("id")
-        method = req.get("method", "")
-        params = req.get("params", {})
-
-        if method == "tools/call":
-            tool_name = params.get("name", "")
-            args = params.get("arguments", {})
-            if tool_name == "check_target":
-                res = gatekeeper.evaluate_target(
-                    str(args.get("target", "")),
-                    action=str(args.get("action", "passive_osint")),
-                    tier=str(args.get("tier", "tier1_hermes")),
-                )
-                resp = {"jsonrpc": "2.0", "id": req_id, "result": res}
-            else:
-                resp = {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {"code": -32601, "message": f"Unknown tool: {tool_name}"},
-                }
-        else:
-            resp = {"jsonrpc": "2.0", "id": req_id, "result": {"status": "ok"}}
-        sys.stdout.write(json.dumps(resp) + "\n")
-        sys.stdout.flush()
-    return 0
+    """The public entry point never reads caller-controlled input."""
+    sys.stderr.write("The scope gatekeeper standard-input service is retired.\n")
+    return 1
 
 
 if __name__ == "__main__":
@@ -1709,7 +983,6 @@ def main() -> int:
     parser.add_argument("--schema-dir", default=os.environ.get("CYBERZRO_SCHEMA_DIR", str(REPO_ROOT / "schemas")))
     parser.add_argument("--check-target", help="Pre-validate a target IP/FQDN/URL against scope.json and exit")
     parser.add_argument("--action", default="passive_osint", help="Action category to validate")
-    parser.add_argument("--tier", default="tier1_hermes", choices=["tier1_hermes", "tier2_rakazo"])
     parser.add_argument("--verify-audit", action="store_true", help="Verify SHA-256 hash chain of workspace audit.jsonl")
     parser.add_argument("--sleep-research", action="store_true", help="Run overnight offline CodeQL/Sigma/SkillOpt research loop")
     parser.add_argument("--port", type=int, default=8081)
@@ -1725,7 +998,7 @@ def main() -> int:
         return 0
 
     if args.check_target:
-        verdict = gk.evaluate_target(args.check_target, action=args.action, tier=args.tier)
+        verdict = gk.evaluate_target(args.check_target, action=args.action)
         print(json.dumps(verdict, indent=2))
         return 0 if verdict["allowed"] else 1
 
@@ -1789,9 +1062,18 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+
+
+_PURPLE_CARD_TYPE = "cyberzro_purple_outcome_v5"
+_PURPLE_SIGNER_ROLE = "PURPLE_VALIDATION_ENGINE"
+_PURPLE_SIGNATURE_ALGORITHM = "HMAC-SHA256"
+_PURPLE_SIGNATURE_DOMAIN = b"cyberzro:purple-scorecard:v5\x00"
+_MIN_SIGNING_KEY_BYTES = 32
 
 
 @dataclass(frozen=True)
@@ -1824,7 +1106,10 @@ def build_purple_scorecard_card(
     outcome_tier: int,
     rule_id: str,
     evidence_sha256: str,
+    signer_key_id: str,
+    signing_key: bytes,
 ) -> dict[str, Any]:
+    """Build a card authenticated by a Purple key kept outside engagement state."""
     tier_labels = {
         1: "1_PREVENTED",
         2: "2_ALERTED_AND_TRIAGED",
@@ -1834,9 +1119,16 @@ def build_purple_scorecard_card(
     }
     if outcome_tier not in tier_labels:
         raise ValueError(f"Invalid 5-tier outcome: {outcome_tier}")
+    if not isinstance(signer_key_id, str) or not signer_key_id:
+        raise ValueError("Purple scorecard signer_key_id must not be empty")
+    if not isinstance(signing_key, bytes) or len(signing_key) < _MIN_SIGNING_KEY_BYTES:
+        raise ValueError("Purple scorecard signing_key must contain at least 32 secret bytes")
+    if hmac.compare_digest(signing_key, scope_sha256.encode("utf-8")):
+        raise ValueError("Purple scorecard signing_key must be independent of scope_sha256")
 
     payload = {
-        "card_type": "cyberzro_purple_outcome_v5",
+        "card_type": _PURPLE_CARD_TYPE,
+        "card_id": secrets.token_hex(16),
         "engagement_id": engagement_id,
         "scope_sha256": scope_sha256,
         "mitre_attack_v20_technique": technique_id,
@@ -1845,12 +1137,54 @@ def build_purple_scorecard_card(
         "detection_rule_id": rule_id,
         "evidence_sha256": evidence_sha256,
         "published_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "signer_role": _PURPLE_SIGNER_ROLE,
+        "signer_key_id": signer_key_id,
+        "signature_algorithm": _PURPLE_SIGNATURE_ALGORITHM,
     }
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    payload["card_signature_sha256"] = hmac.new(
-        scope_sha256.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256
-    ).hexdigest()
+    payload["card_signature_sha256"] = _sign_purple_scorecard(payload, signing_key)
     return payload
+
+
+def verify_purple_scorecard_card(
+    card: Mapping[str, Any],
+    *,
+    authorized_purple_keys: Mapping[str, bytes],
+    consumed_card_ids: Set[str],
+) -> bool:
+    """Verify Purple signer authorization, card integrity, and replay state."""
+    if (
+        card.get("card_type") != _PURPLE_CARD_TYPE
+        or card.get("signer_role") != _PURPLE_SIGNER_ROLE
+        or card.get("signature_algorithm") != _PURPLE_SIGNATURE_ALGORITHM
+    ):
+        return False
+
+    card_id = card.get("card_id")
+    signer_key_id = card.get("signer_key_id")
+    signature = card.get("card_signature_sha256")
+    if (
+        not isinstance(card_id, str)
+        or not card_id
+        or card_id in consumed_card_ids
+        or not isinstance(signer_key_id, str)
+        or not isinstance(signature, str)
+    ):
+        return False
+
+    signing_key = authorized_purple_keys.get(signer_key_id)
+    if not isinstance(signing_key, bytes) or len(signing_key) < _MIN_SIGNING_KEY_BYTES:
+        return False
+
+    unsigned_card = dict(card)
+    del unsigned_card["card_signature_sha256"]
+    expected_signature = _sign_purple_scorecard(unsigned_card, signing_key)
+    return hmac.compare_digest(signature, expected_signature)
+
+
+def _sign_purple_scorecard(payload: Mapping[str, Any], signing_key: bytes) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    message = _PURPLE_SIGNATURE_DOMAIN + canonical.encode("utf-8")
+    return hmac.new(signing_key, message, hashlib.sha256).hexdigest()
 ```
 
 ---
@@ -1861,27 +1195,30 @@ def build_purple_scorecard_card(
 ```yaml
 # CyberZRO-Diaspora — 4-Pod Federated Analyst War-Room Social Network Stack
 # Forked from diaspora/diaspora + signalapp/libsignal + toeverything/AFFiNE + dolthub/dolt
-# Federated strictly over internal Netmaker WireGuard mesh behind OpenNHP stealth knocking.
+# Each trust domain is single-homed to its own internal network and dedicated datastores.
+# Cross-cell transport is intentionally absent; add no multi-homed relay to this stack.
 
 services:
-  dolt-cti-db:
-    image: dolthub/dolt-sql-server:latest
-    container_name: cyberzro_diaspora_dolt
+  dolt-red-cti-db:
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dolt_red
     restart: unless-stopped
     networks:
-      - cyberzro_warroom_mesh
+      red_cell_private:
+        aliases:
+          - dolt-cti-db
     volumes:
-      - dolt_cti_data:/var/lib/dolt
+      - dolt_red_cti_data:/var/lib/dolt
 
-  dragonfly-bus:
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
-    container_name: cyberzro_diaspora_dragonfly
+  dragonfly-red-bus:
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dragonfly_red
     restart: unless-stopped
     networks:
-      - cyberzro_warroom_mesh
+      - red_cell_private
 
   pod-red-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_red
     restart: unless-stopped
     environment:
@@ -1889,17 +1226,35 @@ services:
       CELL_ROLE: "RED_OFFENSIVE_SWARM"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/0"
+      REDIS_URL: "redis://dragonfly-red-bus:6379/0"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-red@red.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-red-cti-db
+      - dragonfly-red-bus
     networks:
-      - cyberzro_warroom_mesh
+      - red_cell_private
+
+  dolt-blue-cti-db:
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dolt_blue
+    restart: unless-stopped
+    networks:
+      blue_cell_private:
+        aliases:
+          - dolt-cti-db
+    volumes:
+      - dolt_blue_cti_data:/var/lib/dolt
+
+  dragonfly-blue-bus:
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dragonfly_blue
+    restart: unless-stopped
+    networks:
+      - blue_cell_private
 
   pod-blue-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_blue
     restart: unless-stopped
     environment:
@@ -1907,17 +1262,35 @@ services:
       CELL_ROLE: "BLUE_DEFENSIVE_SOC"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/1"
+      REDIS_URL: "redis://dragonfly-blue-bus:6379/1"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-blue@blue.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-blue-cti-db
+      - dragonfly-blue-bus
     networks:
-      - cyberzro_warroom_mesh
+      - blue_cell_private
+
+  dolt-purple-cti-db:
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dolt_purple
+    restart: unless-stopped
+    networks:
+      purple_cell_private:
+        aliases:
+          - dolt-cti-db
+    volumes:
+      - dolt_purple_cti_data:/var/lib/dolt
+
+  dragonfly-purple-bus:
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dragonfly_purple
+    restart: unless-stopped
+    networks:
+      - purple_cell_private
 
   pod-purple-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_purple
     restart: unless-stopped
     environment:
@@ -1925,17 +1298,35 @@ services:
       CELL_ROLE: "PURPLE_VALIDATION_ENGINE"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/2"
+      REDIS_URL: "redis://dragonfly-purple-bus:6379/2"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-purple-critic@purple.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-purple-cti-db
+      - dragonfly-purple-bus
     networks:
-      - cyberzro_warroom_mesh
+      - purple_cell_private
+
+  dolt-white-cti-db:
+    image: "dolthub/dolt-sql-server@sha256:${CZ_DOLT_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dolt_white
+    restart: unless-stopped
+    networks:
+      white_cell_private:
+        aliases:
+          - dolt-cti-db
+    volumes:
+      - dolt_white_cti_data:/var/lib/dolt
+
+  dragonfly-white-bus:
+    image: "docker.dragonflydb.io/dragonflydb/dragonfly@sha256:${CZ_DRAGONFLY_SHA256:?a reviewed 64-hex image digest is required}"
+    container_name: cyberzro_diaspora_dragonfly_white
+    restart: unless-stopped
+    networks:
+      - white_cell_private
 
   pod-white-cell:
-    image: cyberzro/diaspora-warroom:v5.0
+    image: "cyberzro/diaspora-warroom@sha256:${CZ_WARROOM_SHA256:?a reviewed 64-hex image digest is required}"
     container_name: cyberzro_pod_whitecell
     restart: unless-stopped
     environment:
@@ -1943,22 +1334,34 @@ services:
       CELL_ROLE: "WHITE_CELL_GOVERNANCE"
       LIBSIGNAL_E2EE_REQUIRED: "1"
       BETTER_AUTH_WEBAUTHN_FIDO2: "1"
-      REDIS_URL: "redis://dragonfly-bus:6379/3"
+      REDIS_URL: "redis://dragonfly-white-bus:6379/3"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:8081/v1"
       HERMES_BOT_HANDLE: "@cyberzro-lead@whitecell.cyberzro.internal"
     depends_on:
-      - dolt-cti-db
-      - dragonfly-bus
+      - dolt-white-cti-db
+      - dragonfly-white-bus
     networks:
-      - cyberzro_warroom_mesh
+      - white_cell_private
 
 networks:
-  cyberzro_warroom_mesh:
+  red_cell_private:
+    driver: bridge
+    internal: true
+  blue_cell_private:
+    driver: bridge
+    internal: true
+  purple_cell_private:
+    driver: bridge
+    internal: true
+  white_cell_private:
     driver: bridge
     internal: true
 
 volumes:
-  dolt_cti_data:
+  dolt_red_cti_data:
+  dolt_blue_cti_data:
+  dolt_purple_cti_data:
+  dolt_white_cti_data:
 ```
 
 ---
@@ -1979,7 +1382,6 @@ Combines:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -2012,33 +1414,8 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
 
 
 def build_training_dataset_from_audit(audit_jsonl: Path, output_jsonl: Path) -> int:
-    """Convert verified hash-chained engagement audit.jsonl entries into instruction-tuning records."""
-    if not audit_jsonl.is_file():
-        return 0
-    records: list[str] = []
-    for raw in audit_jsonl.read_text(encoding="utf-8").splitlines():
-        raw = raw.strip()
-        if not raw:
-            continue
-        ev = json.loads(raw)
-        rec = {
-            "instruction": (
-                f"Evaluate CyberZRO scope compliance for event_type='{ev.get('event_type')}' "
-                f"target='{ev.get('target', 'N/A')}' action='{ev.get('action', 'N/A')}'."
-            ),
-            "input": json.dumps(
-                {k: v for k, v in ev.items() if k not in ("entry_sha256", "prev_sha256")},
-                sort_keys=True,
-            ),
-            "output": json.dumps(
-                {"decision": ev.get("decision"), "reason": ev.get("reason", "Authorized")},
-                sort_keys=True,
-            ),
-        }
-        records.append(json.dumps(rec, sort_keys=True))
-    output_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    output_jsonl.write_text("\n".join(records) + ("\n" if records else ""), encoding="utf-8")
-    return len(records)
+    """Reject direct use of operational audit records as training labels."""
+    raise PermissionError("Audit-to-training export is disabled: reviewed training labels are required.")
 
 
 def score_bloodhound_attack_path_gnn(edges: list[tuple[str, str, str]]) -> dict[str, Any]:
@@ -2076,14 +1453,12 @@ def score_bloodhound_attack_path_gnn(edges: list[tuple[str, str, str]]) -> dict[
 def main() -> int:
     parser = argparse.ArgumentParser(description="CyberZRO Local Cyber-LLM Foundry")
     parser.add_argument("--profile", choices=list(MODEL_PROFILES.keys()), default="cyberzro-red-27b")
-    parser.add_argument("--audit-input", help="Path to verified audit.jsonl to convert into training JSONL")
-    parser.add_argument("--dataset-output", help="Output path for Ludwig/xTuring JSONL dataset")
+    parser.add_argument("--audit-input", help="Legacy audit export option (disabled)")
+    parser.add_argument("--dataset-output", help="Legacy dataset destination option (disabled)")
     args = parser.parse_args()
 
-    if args.audit_input and args.dataset_output:
-        count = build_training_dataset_from_audit(Path(args.audit_input), Path(args.dataset_output))
-        print(json.dumps({"status": "dataset_built", "records": count, "output": args.dataset_output}))
-        return 0
+    if args.audit_input is not None or args.dataset_output is not None:
+        parser.error("Audit-to-training export is disabled: reviewed training labels are required.")
 
     spec = MODEL_PROFILES[args.profile]
     print(json.dumps({"profile": args.profile, "foundry_spec": spec}, indent=2))
@@ -2583,6 +1958,7 @@ sys.modules["scope_aspects"] = _M
 _S.loader.exec_module(_M)
 ClearanceAspect = _M.ClearanceAspect
 build_purple_scorecard_card = _M.build_purple_scorecard_card
+verify_purple_scorecard_card = _M.verify_purple_scorecard_card
 ```
 
 ---
@@ -3830,6 +3206,8 @@ fi
 ---
 
 ## 26. `tests/test_client_lifecycle.py`
+
+> Historical test fixture. Expectations for retired operations have changed. Use the public security regression suite in the repository.
 **Purpose:** 7 Isolated End-to-End Lifecycle Pytest Tests
 
 ```python
@@ -4690,6 +4068,8 @@ def test_deactivation_aborts_fail_closed_on_tampered_audit_chain(
 ---
 
 ## 27. `tests/test_mcpwn_scope_proxy.py`
+
+> Historical test fixture. Expectations for retired operations have changed. Use the public security regression suite in the repository.
 **Purpose:** 4 Adversarial Scope Gatekeeper & Tamper Pytest Tests
 
 ```python
@@ -4867,6 +4247,8 @@ def test_shell_metacharacter_and_out_of_window_rejected(
 ---
 
 ## 28. `tests/test_custom_forks_and_foundry.py`
+
+> Historical test fixture. Expectations for retired operations have changed. Use the public security regression suite in the repository.
 **Purpose:** 4 Custom Fork & Local AI Foundry Pytest Tests
 
 ```python

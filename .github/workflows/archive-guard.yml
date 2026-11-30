@@ -1,0 +1,40 @@
+name: Archive guard
+
+on: [push, pull_request, merge_group]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject tracked CyberZro Core archives
+        shell: bash
+        env:
+          ARCHIVE_GUARD_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/archive-guard.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          git init --quiet --bare "$scratch/repo"
+
+          # Fetch tree metadata only, without creating a checkout or running repository code.
+          auth=$(printf 'x-access-token:%s' "$ARCHIVE_GUARD_TOKEN" | base64 -w0)
+          export ARCHIVE_GUARD_AUTH="Authorization: Basic $auth"
+          git -C "$scratch/repo" --config-env=http.extraHeader=ARCHIVE_GUARD_AUTH \
+            fetch --quiet --no-tags --depth=1 --filter=blob:none \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          unset ARCHIVE_GUARD_AUTH ARCHIVE_GUARD_TOKEN auth
+
+          # NUL delimiters preserve all legal Git path bytes. Include directory entries.
+          git -C "$scratch/repo" ls-tree --full-tree -rtz --name-only "$GITHUB_SHA" > "$scratch/paths"
+          while IFS= read -r -d '' path; do
+            case "${path##*/}" in
+              cyberzro-core.bundle|cyberzro-core.tar.gz)
+                printf 'Forbidden tracked archive name at %q\n' "$path" >&2
+                exit 1
+                ;;
+            esac
+          done < "$scratch/paths"
